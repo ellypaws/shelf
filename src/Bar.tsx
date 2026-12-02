@@ -9,13 +9,14 @@ import {
   MoveRight,
   RectangleVertical,
 } from "lucide-preact";
-import { isRtl, isScroll, landscape, toggleScroll } from "./state.ts";
+import { isRtl, isScroll, landscape, pinched, toggleScroll } from "./state.ts";
+import { loadedFraction, received } from "./preload.ts";
 import { ThemeButton } from "./Controls.tsx";
 import { shelfFor } from "./routes.ts";
 import { closeTo } from "./transition.ts";
 import Counter from "./components/Counter/Counter.tsx";
 import GradualBlur from "./components/GradualBlur/GradualBlur.tsx";
-import type { Book } from "./types.ts";
+import { imageUrl, type Book } from "./types.ts";
 
 const HIDE_AFTER_MS = 2500;
 
@@ -59,13 +60,26 @@ type Props = {
   page: number;
   /** Present in the paged reader, where direction and spreads apply. */
   paged?: { double: boolean; onDirection: () => void; onLayout: () => void };
+  zoomed?: boolean;
 };
+
+/** Each page's share of the scrubber track, filled as far as its image has downloaded. */
+function Loaded({ book }: { book: Book }) {
+  void received.value;
+  return (
+    <span class="loaded">
+      {book.pages.map((p) => (
+        <span key={p.file} style={{ "--f": loadedFraction(imageUrl(book, p)) }} />
+      ))}
+    </span>
+  );
+}
 
 /**
  * Reader controls. Landscape screens get one bar down the right edge. Portrait screens keep the
  * shelf, scrubber and page number at the bottom and move the view options to the top right.
  */
-export function Bar({ book, controls, position, count, onSeek, page, paged }: Props) {
+export function Bar({ book, controls, position, count, onSeek, page, paged, zoomed }: Props) {
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
   const rtl = Boolean(paged) && isRtl(book);
   const scroll = isScroll(book);
@@ -133,7 +147,7 @@ export function Bar({ book, controls, position, count, onSeek, page, paged }: Pr
 
   return (
     <>
-      <div class="bar-blur">
+      <div class="bar-blur" data-flat={zoomed || pinched.value || undefined}>
         <GradualBlur
           position={wide ? "right" : "bottom"}
           height="100%"
@@ -157,16 +171,21 @@ export function Bar({ book, controls, position, count, onSeek, page, paged }: Pr
         >
           <LibraryBig />
         </button>
-        <input
-          type="range"
-          class="scrub"
-          aria-label="Page"
-          dir={rtl ? "rtl" : "ltr"}
-          min={0}
-          max={count - 1}
-          value={position}
-          onInput={(e) => onSeek(Number(e.currentTarget.value))}
-        />
+        <span class="scrub" dir={rtl ? "rtl" : "ltr"}>
+          <span class="rail" aria-hidden="true">
+            <Loaded book={book} />
+            <span class="played" style={{ "--p": count > 1 ? position / (count - 1) : 1 }} />
+          </span>
+          <input
+            type="range"
+            aria-label="Page"
+            dir={rtl ? "rtl" : "ltr"}
+            min={0}
+            max={count - 1}
+            value={position}
+            onInput={(e) => onSeek(Number(e.currentTarget.value))}
+          />
+        </span>
         <output class="folio" aria-label={`Page ${page} of ${book.pages.length}`}>
           <span aria-hidden="true">
             <Counter value={page} fontSize="inherit" intro={false} />

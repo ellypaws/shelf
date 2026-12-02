@@ -30,6 +30,10 @@ const viewportSize = () => ({ w: document.documentElement.clientWidth, h: innerH
 export const viewport = signal(viewportSize());
 addEventListener("resize", () => (viewport.value = viewportSize()));
 
+/** True while the browser's own pinch zoom has the page scaled. */
+export const pinched = signal(false);
+visualViewport?.addEventListener("resize", () => (pinched.value = visualViewport!.scale > 1.01));
+
 export const books = signal<Book[] | null>(null);
 
 let inflight: AbortController | undefined;

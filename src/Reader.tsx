@@ -152,7 +152,7 @@ export function Reader({ book, page }: Props) {
   useEffect(() => {
     const urls = (indexes: number[]): string[] =>
       indexes.flatMap((i) => units[i] ?? []).map((p) => imageUrl(book, book.pages[p]!));
-    preload(urls([at + 1, at + 2, at - 1, at + 3, at + 4]), true);
+    preload(urls([at, at + 1, at + 2, at - 1, at + 3, at + 4]), true);
     const rest = Array.from({ length: units.length }, (_, n) => (at + 5 + n) % units.length);
     whenIdle(() => preload(urls(rest)));
   }, [book, at, double]);
@@ -376,6 +376,7 @@ export function Reader({ book, page }: Props) {
         count={units.length}
         onSeek={go}
         page={first + 1}
+        zoomed={zoom !== null}
         paged={{ double, onDirection: switchDirection, onLayout: switchLayout }}
       />
     </div>

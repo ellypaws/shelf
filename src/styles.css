@@ -86,7 +86,7 @@ body {
 
 .icon:focus-visible,
 .book:focus-visible,
-.scrub:focus-visible {
+.scrub input:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
 }
@@ -491,8 +491,17 @@ body {
   pointer-events: none;
 }
 
+/* Zoomed pages keep only the tint, so no blur layer sits over a scaled page. */
+.bar-blur[data-flat] .gradual-blur > div {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Removed once faded, so no backdrop layer lingers over the page while zooming. */
 .reader[data-controls="false"] .bar-blur {
   --gradual-blur-reveal: 0;
+  visibility: hidden;
+  transition: visibility 0s 0.3s;
 }
 
 .reader[data-controls="false"] .bar {
@@ -570,10 +579,91 @@ body {
 }
 
 .scrub {
+  --thumb: 14px;
   flex: 1;
   min-width: 0;
   margin: 0 8px;
-  accent-color: var(--fg);
+  display: grid;
+  align-items: center;
+}
+
+.scrub > * {
+  grid-area: 1 / 1;
+}
+
+/* Inset by half a thumb, so the ends of the rail line up with the thumb's centre at each end. */
+.rail {
+  display: grid;
+  block-size: 4px;
+  margin-inline: calc(var(--thumb) / 2);
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+
+.rail > * {
+  grid-area: 1 / 1;
+}
+
+.loaded {
+  display: flex;
+}
+
+.loaded > span {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.loaded > span::before {
+  content: "";
+  display: block;
+  block-size: 100%;
+  inline-size: calc(var(--f) * 100%);
+  background: color-mix(in srgb, var(--fg) 34%, transparent);
+  transition: inline-size 0.25s linear;
+}
+
+.played {
+  justify-self: start;
+  inline-size: calc(var(--p) * 100%);
+  background: var(--fg);
+}
+
+.scrub input {
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 100%;
+  block-size: 24px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scrub input::-webkit-slider-runnable-track {
+  block-size: 100%;
+  background: transparent;
+}
+
+.scrub input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  inline-size: var(--thumb);
+  block-size: var(--thumb);
+  margin-block-start: calc((24px - var(--thumb)) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
+}
+
+.scrub input::-moz-range-track {
+  background: transparent;
+}
+
+.scrub input::-moz-range-thumb {
+  inline-size: var(--thumb);
+  block-size: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
 }
 
 .navigator {
