@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:web": "rm -rf dist && bun build src/index.html --outdir dist --minify --public-path /",
-    "build": "bun run build:web && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=\"-s -w\" -o bin/comic .",
+    "build": "bun run build:web && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=\"-s -w\" -o bin/comic ./cmd",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

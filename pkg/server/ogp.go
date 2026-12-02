@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"fmt"
@@ -9,13 +9,15 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"comic/pkg/library"
 )
 
 const siteTitle = "Read"
 
 type preview struct {
 	title string
-	book  *Book
+	book  *library.Book
 	page  int
 	// single marks a link to one page rather than to the book.
 	single bool
@@ -74,7 +76,7 @@ func headTags(r *http.Request, p preview) string {
 }
 
 // previewFor mirrors the app's routes for canonical URLs. Fuzzy spellings fall back to the site preview.
-func previewFor(books []Book, urlPath string) preview {
+func previewFor(books []library.Book, urlPath string) preview {
 	segments := strings.Split(strings.Trim(urlPath, "/"), "/")
 	site := preview{title: siteTitle}
 	if len(segments) == 0 || segments[0] == "" {
@@ -104,8 +106,8 @@ func previewFor(books []Book, urlPath string) preview {
 	return site
 }
 
-func findSlug(books []Book, segments []string) *Book {
-	want := slugWords(strings.Join(segments, " "))
+func findSlug(books []library.Book, segments []string) *library.Book {
+	want := library.SlugWords(strings.Join(segments, " "))
 	for i := range books {
 		if books[i].Slug == want {
 			return &books[i]
@@ -115,8 +117,7 @@ func findSlug(books []Book, segments []string) *Book {
 }
 
 // folderAt returns the name of the folder of books at segments, compared loosely like the app does.
-func folderAt(books []Book, segments []string) (string, bool) {
-	loose := func(s string) string { return strings.ReplaceAll(slugWords(s), "-", "") }
+func folderAt(books []library.Book, segments []string) (string, bool) {
 	for _, b := range books {
 		parts := strings.Split(b.Path, "/")
 		if len(parts) <= len(segments) {
@@ -124,7 +125,7 @@ func folderAt(books []Book, segments []string) (string, bool) {
 		}
 		match := true
 		for i, seg := range segments {
-			if loose(parts[i]) != loose(seg) || loose(seg) == "" && !strings.EqualFold(parts[i], seg) {
+			if looseSlug(parts[i]) != looseSlug(seg) || looseSlug(seg) == "" && !strings.EqualFold(parts[i], seg) {
 				match = false
 				break
 			}
@@ -134,6 +135,10 @@ func folderAt(books []Book, segments []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func looseSlug(s string) string {
+	return strings.ReplaceAll(library.SlugWords(s), "-", "")
 }
 
 // origin is the public scheme and host. Crawlers need absolute image URLs, and the public site is https behind a proxy.

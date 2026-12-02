@@ -1,4 +1,4 @@
-package main
+package library
 
 import (
 	"context"
@@ -16,20 +16,20 @@ import (
 
 const thumbWidth = 640
 
-type thumbs struct {
+type Thumbs struct {
 	dir     string
 	slots   chan struct{}
 	mu      sync.Mutex
 	pending map[string]chan struct{}
 }
 
-func newThumbs(dir string) *thumbs {
-	return &thumbs{dir: dir, slots: make(chan struct{}, 2), pending: map[string]chan struct{}{}}
+func NewThumbs(dir string) *Thumbs {
+	return new(Thumbs{dir: dir, slots: make(chan struct{}, 2), pending: map[string]chan struct{}{}})
 }
 
-// get returns the cached webp thumbnail for src, generating it with ffmpeg on first use.
-func (t *thumbs) get(src, key string) (string, bool) {
-	out := filepath.Join(t.dir, thumbName(src, key))
+// Get returns the cached webp thumbnail for src, generating it with ffmpeg on first use.
+func (t *Thumbs) Get(src, key string) (string, bool) {
+	out := filepath.Join(t.dir, ThumbName(src, key))
 
 	t.mu.Lock()
 	if _, err := os.Stat(out); err == nil {
@@ -40,13 +40,7 @@ func (t *thumbs) get(src, key string) (string, bool) {
 	if !running {
 		done = make(chan struct{})
 		t.pending[out] = done
-		go func() {
-			t.generate(src, out)
-			t.mu.Lock()
-			delete(t.pending, out)
-			t.mu.Unlock()
-			close(done)
-		}()
+		go t.build(src, out, done)
 	}
 	t.mu.Unlock()
 
@@ -55,7 +49,16 @@ func (t *thumbs) get(src, key string) (string, bool) {
 	return out, err == nil
 }
 
-func (t *thumbs) generate(src, out string) {
+// build generates out and then releases everyone waiting on done.
+func (t *Thumbs) build(src, out string, done chan struct{}) {
+	t.generate(src, out)
+	t.mu.Lock()
+	delete(t.pending, out)
+	t.mu.Unlock()
+	close(done)
+}
+
+func (t *Thumbs) generate(src, out string) {
 	t.slots <- struct{}{}
 	defer func() { <-t.slots }()
 
@@ -75,14 +78,14 @@ func (t *thumbs) generate(src, out string) {
 	}
 }
 
-func thumbName(src, key string) string {
+func ThumbName(src, key string) string {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%s\x00%s\x00%d", src, key, thumbWidth)
 	return strconv.FormatUint(h.Sum64(), 36) + ".webp"
 }
 
-// prune deletes thumbnails whose page was removed, moved or replaced.
-func (t *thumbs) prune(keep map[string]bool) {
+// Prune deletes thumbnails whose page was removed, moved or replaced.
+func (t *Thumbs) Prune(keep map[string]bool) {
 	entries, err := os.ReadDir(t.dir)
 	if err != nil {
 		return
