@@ -1,0 +1,30 @@
+# Build output
+node_modules/
+dist/
+bin/
+*.exe
+*.tsbuildinfo
+
+# Local data
+books/
+cache/
+
+# Secrets and machine-local config
+.env
+.env.*
+*.pem
+*.key
+.claude/settings.local.json
+
+# Agent notes, including deploy hosts
+.agents/
+AGENTS.md
+CLAUDE.md
+
+# OS and editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log

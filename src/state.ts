@@ -1,0 +1,134 @@
+import { computed, effect, signal } from "@preact/signals";
+import type { Book } from "./types.ts";
+
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const write = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
+
+const media = (query: string) => {
+  const list = matchMedia(query);
+  const s = signal(list.matches);
+  list.addEventListener("change", (e) => (s.value = e.matches));
+  return s;
+};
+
+export const canHover = media("(hover: hover) and (pointer: fine)");
+export const landscape = media("(orientation: landscape)");
+export const portrait = media("(orientation: portrait)");
+
+const viewportSize = () => ({ w: document.documentElement.clientWidth, h: innerHeight });
+export const viewport = signal(viewportSize());
+addEventListener("resize", () => (viewport.value = viewportSize()));
+
+export const books = signal<Book[] | null>(null);
+
+let inflight: AbortController | undefined;
+
+export const loadBooks = async (): Promise<void> => {
+  inflight?.abort();
+  const controller = new AbortController();
+  inflight = controller;
+  try {
+    const res = await fetch("/_api/books", { signal: controller.signal });
+    books.value = (await res.json()) as Book[];
+  } catch (err) {
+    if (!controller.signal.aborted) throw err;
+  }
+};
+
+export const path = signal(location.pathname);
+addEventListener("popstate", () => (path.value = location.pathname));
+
+export const navigate = (to: string, replace = false): void => {
+  if (to === location.pathname) return;
+  if (replace) history.replaceState(null, "", to);
+  else history.pushState(null, "", to);
+  path.value = to;
+};
+
+const THEMES = ["light", "dark", "paper"] as const;
+export type Theme = (typeof THEMES)[number];
+const isTheme = (v: string | null): v is Theme => THEMES.some((t) => t === v);
+
+const systemDark = media("(prefers-color-scheme: dark)");
+const storedTheme = read("theme");
+const themePref = signal<Theme | null>(isTheme(storedTheme) ? storedTheme : null);
+export const theme = computed<Theme>(() => themePref.value ?? (systemDark.value ? "dark" : "light"));
+
+export const cycleTheme = (): void => {
+  const next = THEMES[(THEMES.indexOf(theme.value) + 1) % THEMES.length]!;
+  themePref.value = next;
+  write("theme", next);
+};
+
+effect(() => {
+  document.documentElement.dataset.theme = theme.value;
+});
+
+type Layout = "single" | "double";
+const wideScreen = media("(min-width: 800px) and (min-aspect-ratio: 1/1)");
+const storedLayout = read("layout");
+const layoutPref = signal<Layout | null>(
+  storedLayout === "single" || storedLayout === "double" ? storedLayout : null,
+);
+export const layout = computed<Layout>(
+  () => layoutPref.value ?? (wideScreen.value ? "double" : "single"),
+);
+
+export const toggleLayout = (): void => {
+  const next = layout.value === "double" ? "single" : "double";
+  layoutPref.value = next;
+  write("layout", next);
+};
+
+const parseFlags = (raw: string | null): Record<string, boolean> => {
+  try {
+    const v: unknown = JSON.parse(raw ?? "{}");
+    if (typeof v !== "object" || v === null) return {};
+    return Object.fromEntries(Object.entries(v).filter(([, b]) => typeof b === "boolean"));
+  } catch {
+    return {};
+  }
+};
+
+/** A per-book switch that starts from the book's marker file and remembers overrides. */
+const bookFlag = (key: string, marker: (book: Book) => boolean) => {
+  const prefs = signal(parseFlags(read(key)));
+  const get = (book: Book): boolean => prefs.value[book.slug] ?? marker(book);
+  const toggle = (book: Book): void => {
+    const next = { ...prefs.value, [book.slug]: !get(book) };
+    prefs.value = next;
+    write(key, JSON.stringify(next));
+  };
+  return { get, toggle };
+};
+
+const rtl = bookFlag("rtl", (b) => b.rtl);
+export const isRtl = rtl.get;
+export const toggleRtl = rtl.toggle;
+
+const scroll = bookFlag("scroll", (b) => b.scroll);
+export const isScroll = scroll.get;
+export const toggleScroll = scroll.toggle;
+
+const STRIP_MIN = 0.4;
+const STRIP_MAX = 3;
+const storedStrip = Number(read("strip"));
+/** Page width in the scroll layout, relative to the default fit. */
+export const stripScale = signal(storedStrip > 0 ? storedStrip : 1);
+
+export const setStripScale = (value: number): void => {
+  const next = Math.min(Math.max(value, STRIP_MIN), STRIP_MAX);
+  stripScale.value = next;
+  write("strip", String(next));
+};
