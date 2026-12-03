@@ -50,6 +50,8 @@ const spreads = (pages: Page[], double: boolean): number[][] => {
 const NAV_IDLE_MS = 1500;
 const SWIPE_PX = 40;
 const KEY_ZOOM = 1.4;
+/** How long the scrubber must rest before full pages load in place of thumbnails. */
+const SCRUB_SETTLE_MS = 150;
 
 type Point = { x: number; y: number };
 
@@ -76,6 +78,8 @@ export function Reader({ book, page }: Props) {
   const [zoom, setZoom] = useState<Zoom | null>(null);
   const [moving, setMoving] = useState(false);
   const [navAwake, setNavAwake] = useState(false);
+  const [scrubbing, setScrubbing] = useState(false);
+  const scrubTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const navTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const navHeld = useRef(false);
   const stageRef = useRef<HTMLElement>(null);
@@ -115,6 +119,13 @@ export function Reader({ book, page }: Props) {
     setZoom(null);
     setTurn(to > at ? "next" : "prev");
     navigate(urlFor(units[to]![0]!), true);
+  };
+  const scrub = (i: number): void => {
+    go(i);
+    setTurn(null);
+    setScrubbing(true);
+    clearTimeout(scrubTimer.current);
+    scrubTimer.current = setTimeout(() => setScrubbing(false), SCRUB_SETTLE_MS);
   };
   const next = (): void => go(at + 1);
   const prev = (): void => go(at - 1);
@@ -159,15 +170,22 @@ export function Reader({ book, page }: Props) {
   }, [book.title]);
 
   useEffect(() => {
+    if (scrubbing) return;
     const urls = (indexes: number[]): string[] =>
       indexes.flatMap((i) => units[i] ?? []).map((p) => imageUrl(book, book.pages[p]!));
     preload(urls([at, at + 1, at + 2, at - 1, at + 3, at + 4]), true);
     keepDecoded(urls([at, at + 1, at - 1, at + 2]));
     const rest = Array.from({ length: units.length }, (_, n) => (at + 5 + n) % units.length);
     whenIdle(() => preload(urls(rest)));
-  }, [book, at, double]);
+  }, [book, at, double, scrubbing]);
 
-  useEffect(() => () => keepDecoded([]), []);
+  useEffect(
+    () => () => {
+      keepDecoded([]);
+      clearTimeout(scrubTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     addEventListener("resize", resetZoom);
@@ -357,9 +375,9 @@ export function Reader({ book, page }: Props) {
                 data-page={i}
                 style={{
                   "--r": p.w && p.h ? p.w / p.h : 2 / 3,
-                  ...(isPreloaded(src) ? {} : placeholder(book, p)),
+                  ...(scrubbing || isPreloaded(src) ? {} : placeholder(book, p)),
                 }}
-                src={zoom ? originalUrl(book, p) : src}
+                src={scrubbing ? thumbUrl(book, p) : zoom ? originalUrl(book, p) : src}
                 decoding="async"
                 onLoad={markLoaded}
                 width={p.w || undefined}
@@ -392,7 +410,7 @@ export function Reader({ book, page }: Props) {
         controls={controls}
         position={at}
         count={units.length}
-        onSeek={go}
+        onSeek={scrub}
         page={first + 1}
         zoomed={zoom !== null}
         paged={{ double, onDirection: switchDirection, onLayout: switchLayout }}

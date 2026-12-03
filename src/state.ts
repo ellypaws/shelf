@@ -51,12 +51,43 @@ export const loadBooks = async (): Promise<void> => {
 };
 
 export const path = signal(location.pathname);
-addEventListener("popstate", () => (path.value = location.pathname));
+
+// Safari throws after 100 history changes in 30 seconds, so the app follows `path` and the address
+// bar catches up once replacements pause.
+const URL_SETTLE_MS = 400;
+let pendingUrl: string | null = null;
+let urlTimer: ReturnType<typeof setTimeout> | undefined;
+
+const writeUrl = (to: string, push: boolean): void => {
+  try {
+    if (push) history.pushState(null, "", to);
+    else history.replaceState(null, "", to);
+  } catch {}
+};
+
+const flushUrl = (): void => {
+  clearTimeout(urlTimer);
+  if (pendingUrl !== null && pendingUrl !== location.pathname) writeUrl(pendingUrl, false);
+  pendingUrl = null;
+};
+
+addEventListener("pagehide", flushUrl);
+addEventListener("popstate", () => {
+  clearTimeout(urlTimer);
+  pendingUrl = null;
+  path.value = location.pathname;
+});
 
 export const navigate = (to: string, replace = false): void => {
-  if (to === location.pathname) return;
-  if (replace) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
+  if (to === path.value) return;
+  if (replace) {
+    pendingUrl = to;
+    clearTimeout(urlTimer);
+    urlTimer = setTimeout(flushUrl, URL_SETTLE_MS);
+  } else {
+    flushUrl();
+    writeUrl(to, true);
+  }
   path.value = to;
 };
 
