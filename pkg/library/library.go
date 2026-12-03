@@ -41,6 +41,7 @@ type Book struct {
 type PageFile struct {
 	Path string
 	Key  string
+	W    int
 }
 
 type size struct {
@@ -136,7 +137,7 @@ func (l *Library) walk(dir string, sizes map[string]size, all []found) []found {
 		rel := path.Join(dir, name)
 		key := strconv.FormatInt(info.ModTime().UnixMilli(), 36) + strconv.FormatInt(info.Size(), 36)
 		w, h := l.measure(sizes, rel, key)
-		pages[name] = PageFile{Path: rel, Key: key}
+		pages[name] = PageFile{Path: rel, Key: key, W: w}
 		book.Pages = append(book.Pages, Page{File: name, W: w, H: h, V: key})
 	}
 	if dir != "." && len(book.Pages) > 0 {

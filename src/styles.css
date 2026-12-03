@@ -437,6 +437,12 @@ body {
   -webkit-touch-callout: none;
 }
 
+.page:not([data-loaded]),
+.strip-column img:not([data-loaded]) {
+  background-image: var(--thumb);
+  background-size: 100% 100%;
+}
+
 .stage[data-count="2"] .page {
   height: min(100dvh, calc(50vw / var(--r)));
 }

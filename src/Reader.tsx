@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { canHover, isRtl, layout, navigate, toggleLayout, toggleRtl, toggleScroll } from "./state.ts";
-import { preload, whenIdle } from "./preload.ts";
+import { isPreloaded, preload, whenIdle } from "./preload.ts";
 import { Navigator } from "./Navigator.tsx";
 import { Bar, toggleFullscreen, useControls } from "./Bar.tsx";
 import { shelfFor } from "./routes.ts";
 import { closeTo } from "./transition.ts";
 import { sidewaysTurns, wheelDelta } from "./wheel.ts";
 import { DRAG_PX } from "./dragScroll.ts";
-import { imageUrl, thumbUrl, type Book, type Page } from "./types.ts";
+import {
+  imageUrl,
+  markLoaded,
+  originalUrl,
+  placeholder,
+  thumbUrl,
+  type Book,
+  type Page,
+} from "./types.ts";
 import {
   centerOn,
   clampZoom,
@@ -336,14 +344,19 @@ export function Reader({ book, page }: Props) {
           {shown.map((i, n) => {
             const p = book.pages[i]!;
             const side = shown.length === 2 ? (n === 0 ? "left" : "right") : undefined;
+            const src = imageUrl(book, p);
             return (
               <img
                 key={p.file}
                 class="page"
                 data-side={side}
                 data-page={i}
-                style={{ "--r": p.w && p.h ? p.w / p.h : 2 / 3 }}
-                src={imageUrl(book, p)}
+                style={{
+                  "--r": p.w && p.h ? p.w / p.h : 2 / 3,
+                  ...(isPreloaded(src) ? {} : placeholder(book, p)),
+                }}
+                src={zoom ? originalUrl(book, p) : src}
+                onLoad={markLoaded}
                 width={p.w || undefined}
                 height={p.h || undefined}
                 alt=""

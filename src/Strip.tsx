@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { navigate, setStripScale, stripScale, toggleScroll, viewport } from "./state.ts";
-import { preload, whenIdle } from "./preload.ts";
+import { isPreloaded, preload, whenIdle } from "./preload.ts";
 import { Bar, toggleFullscreen, useControls } from "./Bar.tsx";
 import { shelfFor } from "./routes.ts";
 import { closeTo } from "./transition.ts";
 import { sidewaysTurns, wheelDelta } from "./wheel.ts";
 import { useDragScroll } from "./dragScroll.ts";
-import { imageUrl, type Book } from "./types.ts";
+import { imageUrl, markLoaded, originalUrl, placeholder, SCREEN_WIDTH, type Book } from "./types.ts";
 
 /** Widest a page gets in the scroll layout before zooming, so a desktop page stays readable. */
 const FIT_WIDTH = 900;
 const KEY_ZOOM = 1.15;
+const PLACEHOLDER_RANGE = 3;
 const SCROLL_STEP = 0.85;
 /** The page crossing this fraction of the screen height counts as the current page. */
 const READ_LINE = 0.3;
@@ -177,21 +178,27 @@ export function Strip({ book, page }: Props) {
         onClick={() => (controls.shown ? controls.conceal() : controls.reveal())}
       >
         <div class="strip-column">
-          {pages.map((p, i) => (
-            <img
-              key={p.file}
-              data-page={i}
-              src={imageUrl(book, p)}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              style={{
-                width: `${width}px`,
-                aspectRatio: p.w && p.h ? `${p.w} / ${p.h}` : "2 / 3",
-              }}
-            />
-          ))}
+          {pages.map((p, i) => {
+            const src = imageUrl(book, p);
+            return (
+              <img
+                key={p.file}
+                data-page={i}
+                src={width * devicePixelRatio > SCREEN_WIDTH ? originalUrl(book, p) : src}
+                onLoad={markLoaded}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                style={{
+                  width: `${width}px`,
+                  aspectRatio: p.w && p.h ? `${p.w} / ${p.h}` : "2 / 3",
+                  // Only pages near the reading position, so a long strip doesn't fetch every thumbnail.
+                  ...(Math.abs(i - at) <= PLACEHOLDER_RANGE && !isPreloaded(src) ? placeholder(book, p) : {}),
+                }}
+              />
+            );
+          })}
         </div>
       </main>
       <Bar book={book} controls={controls} position={at} count={pages.length} onSeek={seek} page={at + 1} />
