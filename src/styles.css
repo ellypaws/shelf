@@ -654,6 +654,7 @@ body {
   margin: 0 8px;
   display: grid;
   align-items: center;
+  touch-action: none;
 }
 
 .scrub > * {
