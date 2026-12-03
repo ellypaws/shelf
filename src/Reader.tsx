@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canHover, isRtl, layout, navigate, toggleLayout, toggleRtl, toggleScroll } from "./state.ts";
-import { isPreloaded, preload, whenIdle } from "./preload.ts";
+import { isPreloaded, keepDecoded, preload, whenIdle } from "./preload.ts";
 import { Navigator } from "./Navigator.tsx";
 import { Bar, toggleFullscreen, useControls } from "./Bar.tsx";
 import { shelfFor } from "./routes.ts";
@@ -149,7 +149,8 @@ export function Reader({ book, page }: Props) {
     idleNav();
   }, [zoom]);
 
-  useEffect(() => {
+  // Not useEffect: a pending one replays an older page's URL on the next render and loops forever.
+  useLayoutEffect(() => {
     navigate(urlFor(first), true);
   }, [book.slug, first]);
 
@@ -161,9 +162,12 @@ export function Reader({ book, page }: Props) {
     const urls = (indexes: number[]): string[] =>
       indexes.flatMap((i) => units[i] ?? []).map((p) => imageUrl(book, book.pages[p]!));
     preload(urls([at, at + 1, at + 2, at - 1, at + 3, at + 4]), true);
+    keepDecoded(urls([at, at + 1, at - 1, at + 2]));
     const rest = Array.from({ length: units.length }, (_, n) => (at + 5 + n) % units.length);
     whenIdle(() => preload(urls(rest)));
   }, [book, at, double]);
+
+  useEffect(() => () => keepDecoded([]), []);
 
   useEffect(() => {
     addEventListener("resize", resetZoom);
@@ -356,6 +360,7 @@ export function Reader({ book, page }: Props) {
                   ...(isPreloaded(src) ? {} : placeholder(book, p)),
                 }}
                 src={zoom ? originalUrl(book, p) : src}
+                decoding="async"
                 onLoad={markLoaded}
                 width={p.w || undefined}
                 height={p.h || undefined}

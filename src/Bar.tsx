@@ -63,13 +63,25 @@ type Props = {
   zoomed?: boolean;
 };
 
-/** Each page's share of the scrubber track, filled as far as its image has downloaded. */
+const MAX_SEGMENTS = 100;
+
+/**
+ * The scrubber track, filled as far as each page's image has downloaded. Long books group pages
+ * into at most MAX_SEGMENTS segments, since the track is only a few hundred pixels wide.
+ */
 function Loaded({ book }: { book: Book }) {
   void received.value;
+  const per = Math.ceil(book.pages.length / MAX_SEGMENTS);
+  const segments: { n: number; f: number }[] = [];
+  for (let i = 0; i < book.pages.length; i += per) {
+    const pages = book.pages.slice(i, i + per);
+    const sum = pages.reduce((s, p) => s + loadedFraction(imageUrl(book, p)), 0);
+    segments.push({ n: pages.length, f: sum / pages.length });
+  }
   return (
     <span class="loaded">
-      {book.pages.map((p) => (
-        <span key={p.file} style={{ "--f": loadedFraction(imageUrl(book, p)) }} />
+      {segments.map(({ n, f }, i) => (
+        <span key={i} style={{ "--f": f, flexGrow: n }} />
       ))}
     </span>
   );

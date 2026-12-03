@@ -180,7 +180,7 @@ export function Shelf({ scope, featured }: Props) {
   };
 
   const here = path.value;
-  useEffect(() => {
+  useLayoutEffect(() => {
     lastScope.value = scope;
     navigate(shelfHref(scope, featured), true);
   }, [here, scope, featured]);

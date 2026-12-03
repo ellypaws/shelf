@@ -1,7 +1,8 @@
 import { signal } from "@preact/signals";
 
 const MAX_ACTIVE = 2;
-const queue: string[] = [];
+let queue: string[] = [];
+const queued = new Set<string>();
 const started = new Set<string>();
 const done = new Set<string>();
 const fractions = new Map<string, number>();
@@ -60,6 +61,7 @@ const pump = (): void => {
         done.add(url);
         preloaded.value++;
         bump();
+        decodeNearby();
         pump();
       });
   }
@@ -67,10 +69,40 @@ const pump = (): void => {
 
 /** Warms the HTTP cache with real image URLs. Urgent URLs jump the queue. */
 export const preload = (urls: string[], urgent = false): void => {
-  const fresh = urls.filter((u) => !started.has(u));
-  if (urgent) queue.unshift(...fresh);
-  else queue.push(...fresh);
+  if (urgent) {
+    const fresh = urls.filter((u) => !started.has(u));
+    const first = new Set(fresh);
+    queue = [...fresh, ...queue.filter((u) => !first.has(u))];
+    for (const u of fresh) queued.add(u);
+  } else {
+    for (const u of urls) {
+      if (queued.has(u)) continue;
+      queued.add(u);
+      queue.push(u);
+    }
+  }
   pump();
+};
+
+const decoded = new Map<string, HTMLImageElement>();
+let nearby: string[] = [];
+
+// Holding decoded copies of the pages around the reader lets a page turn paint without decoding first.
+const decodeNearby = (): void => {
+  for (const url of decoded.keys()) if (!nearby.includes(url)) decoded.delete(url);
+  for (const url of nearby) {
+    if (decoded.has(url) || !done.has(url)) continue;
+    const img = new Image();
+    img.src = url;
+    decoded.set(url, img);
+    img.decode().catch(() => {});
+  }
+};
+
+/** Keeps these URLs decoded once downloaded, and lets go of any others. */
+export const keepDecoded = (urls: string[]): void => {
+  nearby = urls;
+  decodeNearby();
 };
 
 export const whenIdle = (fn: () => void): void => {
