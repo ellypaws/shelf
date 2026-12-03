@@ -7,6 +7,7 @@ import { closeTo } from "./transition.ts";
 import { sidewaysTurns, wheelDelta } from "./wheel.ts";
 import { useDragScroll } from "./dragScroll.ts";
 import { glide, scrubSpeed, trackSpeed } from "./scrub.ts";
+import { showPage } from "./favicon.ts";
 import { imageUrl, markLoaded, originalUrl, placeholder, SCREEN_WIDTH, type Book } from "./types.ts";
 
 /** Widest a page gets in the scroll layout before zooming, so a desktop page stays readable. */
@@ -114,6 +115,8 @@ export function Strip({ book, page }: Props) {
   useEffect(() => {
     document.title = book.title;
   }, [book.title]);
+
+  useEffect(() => showPage(book, at), [book, at]);
 
   const isGliding = gliding !== null;
   useEffect(() => {

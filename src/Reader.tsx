@@ -8,6 +8,7 @@ import { shelfFor } from "./routes.ts";
 import { closeTo } from "./transition.ts";
 import { sidewaysTurns, wheelDelta } from "./wheel.ts";
 import { DRAG_PX } from "./dragScroll.ts";
+import { showPage } from "./favicon.ts";
 import {
   imageUrl,
   markLoaded,
@@ -181,6 +182,8 @@ export function Reader({ book, page }: Props) {
   useEffect(() => {
     document.title = book.title;
   }, [book.title]);
+
+  useEffect(() => showPage(book, first), [book, first]);
 
   const scrubbing = scrub !== null;
   useEffect(() => {

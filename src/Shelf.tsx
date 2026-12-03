@@ -8,6 +8,7 @@ import { ThemeButton } from "./Controls.tsx";
 import { inScope, lastScope, parentScope, shelfHref } from "./routes.ts";
 import { openFrom } from "./transition.ts";
 import { useDragScroll } from "./dragScroll.ts";
+import { showPage, showStaticIcon } from "./favicon.ts";
 import { Pile, pileSpill } from "./Pile.tsx";
 import Counter from "./components/Counter/Counter.tsx";
 import GradualBlur from "./components/GradualBlur/GradualBlur.tsx";
@@ -190,6 +191,8 @@ export function Shelf({ scope, featured }: Props) {
   useEffect(() => {
     document.title = featured?.title ?? (scope.split("/").at(-1) || "Read");
   }, [featured?.title, scope]);
+
+  useEffect(() => (featured ? showPage(featured, 0) : showStaticIcon()), [featured]);
 
   useEffect(() => {
     if (featured) preload(fullPages(featured, featured.pages.length), true);
