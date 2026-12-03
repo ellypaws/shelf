@@ -6,6 +6,27 @@ import { thumbUrl, type Book } from "./types.ts";
 const PILE_MAX = 12;
 const FAN_DEG = 36;
 const SETTLE_MS = 450;
+const REST_DEG = 2.4;
+/** Each card sits this much lower than the one above it, in card heights, plus up to `DROP_JITTER`. */
+const DROP = 0.006;
+const DROP_JITTER = 0.008;
+/** These match `.card` in styles.css: its transform-origin and the lift of a fanned card. */
+const ORIGIN = 1.6;
+const FAN_LIFT = 0.03;
+
+/**
+ * How far a pile's cards reach below its box, at rest or fanned. Cards turn about a point below
+ * them, so a fanned card swings its low corner down past the box.
+ */
+export const pileSpill = (card: { w: number; h: number }, centered: boolean): number => {
+  const reach = (deg: number, drop: number): number => {
+    const t = (deg * Math.PI) / 180;
+    return drop + (card.w / 2) * Math.sin(t) + (ORIGIN - 1) * card.h * (1 - Math.cos(t));
+  };
+  const resting = reach(REST_DEG, ((PILE_MAX - 1) * DROP + DROP_JITTER) * card.h);
+  const fanned = reach(centered ? FAN_DEG / 2 : FAN_DEG, -FAN_LIFT * card.h);
+  return Math.max(resting, fanned, 0);
+};
 
 /** Repeatable jitter in [-1, 1] so a pile looks hand-stacked but never reshuffles. */
 const jitter = (n: number): number => {
@@ -100,8 +121,8 @@ export function Pile({ book, from, rtl, centered, card, style }: Props) {
               "--z": n - k,
               "--k": k,
               "--dx": `${side * (k * card.w * 0.011 + jitter(k + 1) * card.w * 0.012)}px`,
-              "--dy": `${k * card.h * 0.006 + jitter(k + 7) * card.h * 0.008}px`,
-              "--rest": `${jitter(k + 3) * 2.4}deg`,
+              "--dy": `${k * card.h * DROP + jitter(k + 7) * card.h * DROP_JITTER}px`,
+              "--rest": `${jitter(k + 3) * REST_DEG}deg`,
               "--fan": `${fan}deg`,
               "--from": `${-side * card.w * 0.4}px`,
             }}

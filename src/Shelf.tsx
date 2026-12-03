@@ -8,7 +8,7 @@ import { ThemeButton } from "./Controls.tsx";
 import { inScope, lastScope, parentScope, shelfHref } from "./routes.ts";
 import { openFrom } from "./transition.ts";
 import { useDragScroll } from "./dragScroll.ts";
-import { Pile } from "./Pile.tsx";
+import { Pile, pileSpill } from "./Pile.tsx";
 import Counter from "./components/Counter/Counter.tsx";
 import GradualBlur from "./components/GradualBlur/GradualBlur.tsx";
 
@@ -78,7 +78,7 @@ const featureItem = (book: Book, rtl: boolean, cw: number, ch: number, vertical:
     const pw = card.w * PILE_SPREAD;
     return {
       w: fw,
-      h: fh + META + (piled ? card.h : 0),
+      h: fh + META + (piled ? card.h + pileSpill(card, true) : 0),
       book: { x: 0, y: 0, w: fw, h: fh },
       pile: piled ? { box: { x: (fw - pw) / 2, y: fh + META, w: pw, h: card.h }, card } : undefined,
       meta: { x: 0, y: fh, w: fw, h: META },
@@ -87,8 +87,10 @@ const featureItem = (book: Book, rtl: boolean, cw: number, ch: number, vertical:
 
   const pileSide = piled ? PILE_CARD * PILE_SPREAD + GAP : 0;
   const side = Math.min((ch - META * 2) / a, (cw * 0.98) / (leaves + pileSide));
+  // The spill grows with the cover, so its share of one cover height sizes the whole column.
+  const spill = pileSpill({ h: PILE_BELOW, w: PILE_BELOW / a }, false);
   const below = piled
-    ? Math.min(cw / leaves, (ch - META * 1.5) / (a * (1 + PILE_BELOW)))
+    ? Math.min(cw / leaves, (ch - META * 1.5) / (a * (1 + PILE_BELOW + spill)))
     : 0;
 
   if (!piled || side >= below * 0.85) {
@@ -115,7 +117,7 @@ const featureItem = (book: Book, rtl: boolean, cw: number, ch: number, vertical:
   const pw = card.w * PILE_SPREAD;
   return {
     w,
-    h: fh + META + card.h,
+    h: fh + META + card.h + fh * spill,
     book: { x: rtl ? w - fw : 0, y: 0, w: fw, h: fh },
     pile: { box: { x: (w - pw) / 2, y: fh + META, w: pw, h: card.h }, card },
     meta: { x: 0, y: fh, w, h: META },
