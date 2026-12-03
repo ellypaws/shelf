@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canHover, isRtl, layout, navigate, toggleLayout, toggleRtl, toggleScroll } from "./state.ts";
-import { isPreloaded, keepDecoded, preload, whenIdle } from "./preload.ts";
+import { isPreloaded, keepDecoded, pausePreload, preload, whenIdle } from "./preload.ts";
 import { Navigator } from "./Navigator.tsx";
+import { Filmstrip } from "./Filmstrip.tsx";
 import { Bar, toggleFullscreen, useControls } from "./Bar.tsx";
 import { shelfFor } from "./routes.ts";
 import { closeTo } from "./transition.ts";
@@ -50,8 +51,8 @@ const spreads = (pages: Page[], double: boolean): number[][] => {
 const NAV_IDLE_MS = 1500;
 const SWIPE_PX = 40;
 const KEY_ZOOM = 1.4;
-/** How long the scrubber must rest before full pages load in place of thumbnails. */
-const SCRUB_SETTLE_MS = 150;
+/** How long a held scrubber must rest before its page becomes the current one. */
+const SCRUB_COMMIT_MS = 300;
 
 type Point = { x: number; y: number };
 
@@ -78,7 +79,8 @@ export function Reader({ book, page }: Props) {
   const [zoom, setZoom] = useState<Zoom | null>(null);
   const [moving, setMoving] = useState(false);
   const [navAwake, setNavAwake] = useState(false);
-  const [scrubbing, setScrubbing] = useState(false);
+  const [scrub, setScrub] = useState<{ from: number; target: number; released: boolean } | null>(null);
+  const scrubTarget = useRef(0);
   const scrubTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const navTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const navHeld = useRef(false);
@@ -120,12 +122,23 @@ export function Reader({ book, page }: Props) {
     setTurn(to > at ? "next" : "prev");
     navigate(urlFor(units[to]![0]!), true);
   };
-  const scrub = (i: number): void => {
-    go(i);
+  const commit = (i: number): void => {
+    setZoom(null);
     setTurn(null);
-    setScrubbing(true);
+    navigate(urlFor(units[i]![0]!), true);
+  };
+  const scrubTo = (i: number): void => {
+    const to = Math.min(Math.max(i, 0), units.length - 1);
+    scrubTarget.current = to;
+    setScrub((s) => ({ from: s?.from ?? at, target: to, released: false }));
     clearTimeout(scrubTimer.current);
-    scrubTimer.current = setTimeout(() => setScrubbing(false), SCRUB_SETTLE_MS);
+    scrubTimer.current = setTimeout(() => commit(to), SCRUB_COMMIT_MS);
+  };
+  const endScrub = (): void => {
+    if (!scrub) return;
+    clearTimeout(scrubTimer.current);
+    setScrub((s) => s && { ...s, released: true });
+    commit(scrubTarget.current);
   };
   const next = (): void => go(at + 1);
   const prev = (): void => go(at - 1);
@@ -168,6 +181,13 @@ export function Reader({ book, page }: Props) {
   useEffect(() => {
     document.title = book.title;
   }, [book.title]);
+
+  const scrubbing = scrub !== null;
+  useEffect(() => {
+    if (!scrubbing) return;
+    pausePreload(true);
+    return () => pausePreload(false);
+  }, [scrubbing]);
 
   useEffect(() => {
     if (scrubbing) return;
@@ -375,9 +395,9 @@ export function Reader({ book, page }: Props) {
                 data-page={i}
                 style={{
                   "--r": p.w && p.h ? p.w / p.h : 2 / 3,
-                  ...(scrubbing || isPreloaded(src) ? {} : placeholder(book, p)),
+                  ...(isPreloaded(src) ? {} : placeholder(book, p)),
                 }}
-                src={scrubbing ? thumbUrl(book, p) : zoom ? originalUrl(book, p) : src}
+                src={zoom ? originalUrl(book, p) : src}
                 decoding="async"
                 onLoad={markLoaded}
                 width={p.w || undefined}
@@ -388,6 +408,17 @@ export function Reader({ book, page }: Props) {
             );
           })}
         </div>
+        {scrub && (
+          <Filmstrip
+            book={book}
+            units={units}
+            rtl={rtl}
+            from={scrub.from}
+            target={scrub.target}
+            released={scrub.released}
+            onSettled={() => setScrub(null)}
+          />
+        )}
       </main>
       {canHover.value && zoom && zoom.s >= NAVIGATOR_SCALE && (
         <Navigator
@@ -408,10 +439,11 @@ export function Reader({ book, page }: Props) {
       <Bar
         book={book}
         controls={controls}
-        position={at}
+        position={scrub ? scrub.target : at}
         count={units.length}
-        onSeek={scrub}
-        page={first + 1}
+        onSeek={scrubTo}
+        onSeekEnd={endScrub}
+        page={(scrub ? units[scrub.target]![0]! : first) + 1}
         zoomed={zoom !== null}
         paged={{ double, onDirection: switchDirection, onLayout: switchLayout }}
       />

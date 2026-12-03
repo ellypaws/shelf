@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { navigate, setStripScale, stripScale, toggleScroll, viewport } from "./state.ts";
-import { isPreloaded, preload, whenIdle } from "./preload.ts";
+import { isPreloaded, pausePreload, preload, whenIdle } from "./preload.ts";
 import { Bar, toggleFullscreen, useControls } from "./Bar.tsx";
 import { shelfFor } from "./routes.ts";
 import { closeTo } from "./transition.ts";
 import { sidewaysTurns, wheelDelta } from "./wheel.ts";
 import { useDragScroll } from "./dragScroll.ts";
+import { glide, scrubSpeed, trackSpeed } from "./scrub.ts";
 import { imageUrl, markLoaded, originalUrl, placeholder, SCREEN_WIDTH, type Book } from "./types.ts";
 
 /** Widest a page gets in the scroll layout before zooming, so a desktop page stays readable. */
@@ -25,6 +26,8 @@ export function Strip({ book, page }: Props) {
   const ref = useRef<HTMLElement>(null);
   const anchor = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
   const sideways = useRef(sidewaysTurns());
+  const [gliding, setGliding] = useState<number | null>(null);
+  const glider = useRef({ target: 0, pos: 0, raf: 0, speed: scrubSpeed(0) });
   const lastTop = useRef(0);
   const pages = book.pages;
   const scale = stripScale.value;
@@ -37,6 +40,38 @@ export function Strip({ book, page }: Props) {
   const seek = (i: number, smooth = false): void => {
     const img = images()[Math.min(Math.max(i, 0), pages.length - 1)];
     if (img) ref.current!.scrollTo({ top: img.offsetTop, behavior: smooth ? "smooth" : "instant" });
+  };
+
+  /** Scrolls toward page i from the scrubber, following it as it keeps moving. */
+  const glideTo = (i: number): void => {
+    const g = glider.current;
+    const to = Math.min(Math.max(i, 0), pages.length - 1);
+    g.speed = trackSpeed(g.raf ? g.speed : scrubSpeed(at), to);
+    g.target = to;
+    setGliding(to);
+    if (g.raf) return;
+    g.pos = ref.current!.scrollTop;
+    let last = performance.now();
+    const tick = (now: number): void => {
+      const el = ref.current;
+      const img = el && images()[g.target];
+      if (!el || !img) {
+        g.raf = 0;
+        setGliding(null);
+        return;
+      }
+      g.pos = glide(g.pos, img.offsetTop, now - last, g.speed, now);
+      last = now;
+      if (Math.abs(img.offsetTop - g.pos) < 1) {
+        el.scrollTop = img.offsetTop;
+        g.raf = 0;
+        setGliding(null);
+        return;
+      }
+      el.scrollTop = g.pos;
+      g.raf = requestAnimationFrame(tick);
+    };
+    g.raf = requestAnimationFrame(tick);
   };
 
   const scrollBy = (direction: number): void => {
@@ -80,6 +115,32 @@ export function Strip({ book, page }: Props) {
     document.title = book.title;
   }, [book.title]);
 
+  const isGliding = gliding !== null;
+  useEffect(() => {
+    if (!isGliding) return;
+    pausePreload(true);
+    return () => pausePreload(false);
+  }, [isGliding]);
+
+  // Touching or wheeling the strip takes over from a glide in progress.
+  useEffect(() => {
+    const el = ref.current!;
+    const stop = (): void => {
+      const g = glider.current;
+      if (!g.raf) return;
+      cancelAnimationFrame(g.raf);
+      g.raf = 0;
+      setGliding(null);
+    };
+    el.addEventListener("pointerdown", stop);
+    el.addEventListener("wheel", stop, { passive: true });
+    return () => {
+      cancelAnimationFrame(glider.current.raf);
+      el.removeEventListener("pointerdown", stop);
+      el.removeEventListener("wheel", stop);
+    };
+  }, []);
+
   useEffect(() => {
     const urls = pages.map((p) => imageUrl(book, p));
     preload(urls.slice(page, page + 4), true);
@@ -91,7 +152,7 @@ export function Strip({ book, page }: Props) {
     let frame = 0;
     const onScroll = (): void => {
       const top = el.scrollTop;
-      if (top - lastTop.current > 8) controls.conceal();
+      if (top - lastTop.current > 8 && !glider.current.raf) controls.conceal();
       lastTop.current = top;
       if (frame) return;
       frame = requestAnimationFrame(() => {
@@ -201,7 +262,14 @@ export function Strip({ book, page }: Props) {
           })}
         </div>
       </main>
-      <Bar book={book} controls={controls} position={at} count={pages.length} onSeek={seek} page={at + 1} />
+      <Bar
+        book={book}
+        controls={controls}
+        position={gliding ?? at}
+        count={pages.length}
+        onSeek={glideTo}
+        page={(gliding ?? at) + 1}
+      />
     </div>
   );
 }

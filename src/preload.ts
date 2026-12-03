@@ -8,6 +8,8 @@ const done = new Set<string>();
 const fractions = new Map<string, number>();
 let active = 0;
 let frame = 0;
+let paused = false;
+const inflight = new Map<string, AbortController>();
 
 /** Bumps whenever a preload finishes, so views reading it recount progress. */
 export const preloaded = signal(0);
@@ -28,8 +30,8 @@ const bump = (): void => {
 };
 
 // Streams the body rather than loading an Image, so progress shows within a page, not only per page.
-const download = async (url: string): Promise<void> => {
-  const res = await fetch(url);
+const download = async (url: string, signal: AbortSignal): Promise<void> => {
+  const res = await fetch(url, { signal, priority: "low" });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   const total = Number(res.headers.get("Content-Length"));
   if (!res.body || !total) {
@@ -48,22 +50,44 @@ const download = async (url: string): Promise<void> => {
 };
 
 const pump = (): void => {
-  while (active < MAX_ACTIVE && queue.length > 0) {
+  while (!paused && active < MAX_ACTIVE && queue.length > 0) {
     const url = queue.shift()!;
     if (started.has(url)) continue;
     started.add(url);
     active++;
-    download(url)
+    const ac = new AbortController();
+    inflight.set(url, ac);
+    download(url, ac.signal)
       .then(() => fractions.set(url, 1))
       .catch(() => {})
       .finally(() => {
+        inflight.delete(url);
         active--;
+        if (ac.signal.aborted) {
+          started.delete(url);
+          fractions.delete(url);
+          bump();
+          return;
+        }
         done.add(url);
         preloaded.value++;
         bump();
         decodeNearby();
         pump();
       });
+  }
+};
+
+/** Holds off preloading and cancels downloads in flight, so scrubbing gets the bandwidth. */
+export const pausePreload = (pause: boolean): void => {
+  paused = pause;
+  if (!pause) {
+    pump();
+    return;
+  }
+  for (const [url, ac] of inflight) {
+    ac.abort();
+    queue.unshift(url);
   }
 };
 

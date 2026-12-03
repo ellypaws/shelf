@@ -56,6 +56,8 @@ type Props = {
   position: number;
   count: number;
   onSeek: (index: number) => void;
+  /** Called when the scrubber is let go. */
+  onSeekEnd?: () => void;
   /** The page number shown, counted from 1. */
   page: number;
   /** Present in the paged reader, where direction and spreads apply. */
@@ -91,7 +93,7 @@ function Loaded({ book }: { book: Book }) {
  * Reader controls. Landscape screens get one bar down the right edge. Portrait screens keep the
  * shelf, scrubber and page number at the bottom and move the view options to the top right.
  */
-export function Bar({ book, controls, position, count, onSeek, page, paged, zoomed }: Props) {
+export function Bar({ book, controls, position, count, onSeek, onSeekEnd, page, paged, zoomed }: Props) {
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
   const rtl = Boolean(paged) && isRtl(book);
   const scroll = isScroll(book);
@@ -159,7 +161,8 @@ export function Bar({ book, controls, position, count, onSeek, page, paged, zoom
 
   return (
     <>
-      <div class="bar-blur" data-flat={zoomed || pinched.value || undefined}>
+      {/* Remounted per page: Safari otherwise keeps blurring the page that was underneath before. */}
+      <div key={position} class="bar-blur" data-flat={zoomed || pinched.value || undefined}>
         <GradualBlur
           position={wide ? "right" : "bottom"}
           height="100%"
@@ -196,6 +199,9 @@ export function Bar({ book, controls, position, count, onSeek, page, paged, zoom
             max={count - 1}
             value={position}
             onInput={(e) => onSeek(Number(e.currentTarget.value))}
+            onChange={onSeekEnd}
+            onPointerUp={onSeekEnd}
+            onPointerCancel={onSeekEnd}
           />
         </span>
         <output class="folio" aria-label={`Page ${page} of ${book.pages.length}`}>

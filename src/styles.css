@@ -463,6 +463,69 @@ body {
   animation: enter-left 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
+/* The scrub preview: the stage fills with its own background so the reader below stays hidden. */
+.film {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  pointer-events: none;
+}
+
+.film-scale {
+  position: absolute;
+  inset: 0;
+  animation: film-out 0.22s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.film-scale[data-phase="in"] {
+  animation: film-in 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.film-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.film-unit {
+  position: absolute;
+  display: flex;
+}
+
+.film-unit img {
+  display: block;
+  height: 100%;
+  background-image: var(--thumb);
+  background-size: 100% 100%;
+}
+
+@keyframes film-out {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(0.85);
+  }
+}
+
+@keyframes film-in {
+  from {
+    transform: scale(0.85);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film-scale,
+  .film-scale[data-phase="in"] {
+    animation-duration: 1ms;
+  }
+}
+
 @keyframes enter-right {
   from {
     opacity: 0.2;
