@@ -12,6 +12,11 @@ const DROP_JITTER = 0.008;
 /** These match `.card` in styles.css: its transform-origin and the lift of a fanned card. */
 const ORIGIN = 1.6;
 const FAN_LIFT = 0.03;
+/** A pile of books lays its covers out across this many card widths so each one shows. */
+export const BOOK_SPREAD = 2;
+const BOOK_FAN = 1.3;
+const BOOK_REST_DEG = 1.2;
+const BOOK_TILT_DEG = 2;
 
 /**
  * How far a pile's cards reach below its box, at rest or fanned. Cards turn about a point below
@@ -44,6 +49,8 @@ export type PileCard = {
 
 type Props = {
   cards: PileCard[];
+  /** Pages stack nearly square. Books spread out side by side, since each is its own cover. */
+  kind: "pages" | "books";
   rtl: boolean;
   /** Fans both ways instead of away from the spread, for a pile with nothing beside it. */
   centered: boolean;
@@ -52,16 +59,35 @@ type Props = {
 };
 
 /**
- * The pages after the opening spread, stacked beside it. Hover fans them out away from the spread.
+ * The pages after the opening spread, or the books after a collection's leads, piled beside it. Hover fans them out away from the spread.
  * A card only lifts once the fan has settled and the pointer moves onto it, so the card that
  * happens to sit under the pointer on entry never jumps over the next page. On touch the first
  * tap fans the pile and the next tap opens a page.
  */
-export function Pile({ cards, rtl, centered, card, style }: Props) {
+export function Pile({ cards, kind, rtl, centered, card, style }: Props) {
   const rest = cards.slice(0, PILE_MAX);
   const n = rest.length;
   const step = n > 1 ? Math.min(4.5, FAN_DEG / (n - 1)) : 0;
   const side = rtl ? -1 : 1;
+  const apart = n > 1 ? ((BOOK_SPREAD - 1) * card.w) / (n - 1) : 0;
+  const cardStyle = (k: number): CSSProperties => {
+    if (kind === "books") {
+      const dx = side * (k - (n - 1) / 2) * apart;
+      return {
+        "--dx": `${dx}px`,
+        "--dy": `${jitter(k + 7) * card.h * DROP_JITTER}px`,
+        "--rest": `${jitter(k + 3) * BOOK_REST_DEG}deg`,
+        "--fx": `${dx * BOOK_FAN}px`,
+        "--fan": `${side * (k - (n - 1) / 2) * BOOK_TILT_DEG}deg`,
+      };
+    }
+    return {
+      "--dx": `${side * (k * card.w * 0.011 + jitter(k + 1) * card.w * 0.012)}px`,
+      "--dy": `${k * card.h * DROP + jitter(k + 7) * card.h * DROP_JITTER}px`,
+      "--rest": `${jitter(k + 3) * REST_DEG}deg`,
+      "--fan": `${centered ? (k - (n - 1) / 2) * step : side * k * step}deg`,
+    };
+  };
   const [active, setActive] = useState<number | null>(null);
   const [fanned, setFanned] = useState(false);
   const settled = useRef(false);
@@ -109,36 +135,30 @@ export function Pile({ cards, rtl, centered, card, style }: Props) {
         setActive(null);
       }}
     >
-      {rest.map((c, k) => {
-        const fan = centered ? (k - (n - 1) / 2) * step : side * k * step;
-        return (
-          <a
-            key={c.key}
-            class="card"
-            href={c.href}
-            data-active={active === k || undefined}
-            aria-label={c.label}
-            draggable={false}
-            style={{
-              width: `${card.w}px`,
-              height: `${card.h}px`,
-              "--z": n - k,
-              "--k": k,
-              "--dx": `${side * (k * card.w * 0.011 + jitter(k + 1) * card.w * 0.012)}px`,
-              "--dy": `${k * card.h * DROP + jitter(k + 7) * card.h * DROP_JITTER}px`,
-              "--rest": `${jitter(k + 3) * REST_DEG}deg`,
-              "--fan": `${fan}deg`,
-              "--from": `${-side * card.w * 0.4}px`,
-            }}
-            onPointerMove={(e) => e.pointerType === "mouse" && settled.current && active !== k && setActive(k)}
-            onFocus={(e) => e.currentTarget.matches(":focus-visible") && setActive(k)}
-            onBlur={() => setActive(null)}
-            onClick={(e) => open(e, c.href, c.page)}
-          >
-            <img src={c.src} alt="" draggable={false} />
-          </a>
-        );
-      })}
+      {rest.map((c, k) => (
+        <a
+          key={c.key}
+          class="card"
+          href={c.href}
+          data-active={active === k || undefined}
+          aria-label={c.label}
+          draggable={false}
+          style={{
+            width: `${card.w}px`,
+            height: `${card.h}px`,
+            "--z": n - k,
+            "--k": k,
+            "--from": `${-side * card.w * 0.4}px`,
+            ...cardStyle(k),
+          }}
+          onPointerMove={(e) => e.pointerType === "mouse" && settled.current && active !== k && setActive(k)}
+          onFocus={(e) => e.currentTarget.matches(":focus-visible") && setActive(k)}
+          onBlur={() => setActive(null)}
+          onClick={(e) => open(e, c.href, c.page)}
+        >
+          <img src={c.src} alt="" draggable={false} />
+        </a>
+      ))}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	_ "golang.org/x/image/webp"
@@ -38,6 +39,8 @@ type Book struct {
 	// Lead books stand for their collection on the shelf.
 	Lead       bool        `json:"lead,omitempty"`
 	Collection *Collection `json:"collection,omitempty"`
+	// Hidden books are disabled in the root layout: left off every shelf but still readable.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // PageFile is a page as stored on disk. Path is relative to the books root.
@@ -66,13 +69,17 @@ type Library struct {
 	files map[string]map[string]PageFile
 	sizes map[string]size
 	books []Book
+	// order is the last root layout that parsed, and badOrder the bytes of one that didn't.
+	order    shelfOrder
+	badOrder []byte
 }
 
 func New(root *os.Root) *Library {
 	return new(Library{root: root, files: map[string]map[string]PageFile{}, sizes: map[string]size{}})
 }
 
-// Scan treats every folder that directly holds images as a book, at any depth.
+// Scan treats every folder that directly holds images as a book, at any depth, orders them by
+// the root layout.json and rewrites that file when the books on disk no longer match it.
 func (l *Library) Scan() []Book {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -91,6 +98,11 @@ func (l *Library) Scan() []Book {
 			all = arrange(dir, cfg, all)
 		}
 	}
+	units := l.unitsOf(all)
+	order, raw, writable := l.readOrder()
+	order = reconcile(order, units, time.Now().UTC().Truncate(time.Second))
+	all = applyOrder(order, units, all)
+
 	books := make([]Book, 0, len(all))
 	files := map[string]map[string]PageFile{}
 	// Slugs a layout names are claimed first, so generated slugs step around them.
@@ -121,6 +133,11 @@ func (l *Library) Scan() []Book {
 		files[slug] = f.pages
 		books = append(books, f.book)
 	}
+	recordSlugs(&order, books)
+	if writable {
+		l.writeOrder(order, raw)
+	}
+	l.order = order
 	l.files = files
 	l.sizes = sizes
 	l.books = books

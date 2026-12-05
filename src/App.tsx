@@ -19,16 +19,20 @@ export function App() {
   if (!list) return null;
 
   const segments = path.value.split("/").filter(Boolean);
-  if (segments.length === 0) return <Shelf scope="" featured={null} />;
-  if (segments[0] === "shelf") return <Shelf {...resolveShelf(list, segments.slice(1))} />;
+  // Each scope mounts its own shelf, so one never inherits another's scroll.
+  if (segments.length === 0) return <Shelf key="" scope="" featured={null} />;
+  if (segments[0] === "shelf") {
+    const shelf = resolveShelf(list, segments.slice(1));
+    return <Shelf key={shelf.scope} {...shelf} />;
+  }
 
   const folder = folderAt(list, segments);
-  if (folder !== undefined) return <Shelf scope={folder} featured={null} />;
+  if (folder !== undefined) return <Shelf key={folder} scope={folder} featured={null} />;
 
   const last = segments.at(-1)!;
   const hasPage = segments.length > 1 && /^\d+$/.test(last);
   const book = findBook(list, (hasPage ? segments.slice(0, -1) : segments).join(" "));
-  if (!book) return <Shelf scope="" featured={null} />;
+  if (!book) return <Shelf key="" scope="" featured={null} />;
 
   const page = hasPage ? Number(last) - 1 : 0;
   const clamped = Math.min(Math.max(page, 0), book.pages.length - 1);

@@ -71,10 +71,16 @@ const flushUrl = (): void => {
   pendingUrl = null;
 };
 
+let popped = false;
+
+/** True when the current route came from the browser's back or forward buttons. */
+export const fromHistory = (): boolean => popped;
+
 addEventListener("pagehide", flushUrl);
 addEventListener("popstate", () => {
   clearTimeout(urlTimer);
   pendingUrl = null;
+  popped = true;
   path.value = location.pathname;
 });
 
@@ -87,6 +93,7 @@ export const navigate = (to: string, replace = false): void => {
   } else {
     flushUrl();
     writeUrl(to, true);
+    popped = false;
   }
   path.value = to;
 };

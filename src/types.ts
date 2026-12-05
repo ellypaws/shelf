@@ -16,6 +16,8 @@ export type Book = {
   pages: Page[];
   lead?: boolean;
   collection?: Collection;
+  /** Disabled in the root layout: left off every shelf but still readable by its link. */
+  hidden?: boolean;
 };
 
 export type Collection = {

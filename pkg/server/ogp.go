@@ -83,15 +83,20 @@ func previewFor(books []library.Book, urlPath string) preview {
 		return site
 	}
 	if segments[0] == "shelf" {
-		if b := findSlug(books, segments[len(segments)-1:]); b != nil {
+		last := segments[len(segments)-1]
+		// /shelf/<collection>/<book> features a book on the collection's shelf, while a collection
+		// named last is featured on the shelf before it.
+		inside := len(segments) > 2 && collectionNamed(books, segments[1]) != nil
+		if c := collectionNamed(books, last); c != nil && !inside {
+			return preview{title: c.Title}
+		}
+		if b := findSlug(books, []string{last}); b != nil {
 			return preview{title: b.Title, book: b}
 		}
-		for _, b := range books {
-			if b.Collection != nil && len(segments) > 1 && b.Collection.Slug == library.SlugWords(segments[1]) {
-				return preview{title: b.Collection.Title}
-			}
-		}
 		return site
+	}
+	if c := collectionNamed(books, segments[0]); c != nil && len(segments) == 1 {
+		return preview{title: c.Title}
 	}
 	if folder, ok := folderAt(books, segments); ok {
 		return preview{title: folder}
@@ -109,6 +114,16 @@ func previewFor(books []library.Book, urlPath string) preview {
 		return preview{title: b.Title, book: b}
 	}
 	return site
+}
+
+func collectionNamed(books []library.Book, segment string) *library.Collection {
+	want := library.SlugWords(segment)
+	for _, b := range books {
+		if b.Collection != nil && b.Collection.Slug == want {
+			return b.Collection
+		}
+	}
+	return nil
 }
 
 func findSlug(books []library.Book, segments []string) *library.Book {
