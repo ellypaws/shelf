@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CSSProperties, TargetedFocusEvent, TargetedMouseEvent } from "preact";
-import { Layers } from "lucide-preact";
+import { Layers, Library } from "lucide-preact";
 import { books, canHover, isRtl, navigate, path, portrait, viewport } from "./state.ts";
 import { isPreloaded, preload, preloaded, whenIdle } from "./preload.ts";
-import { imageUrl, thumbUrl, type Book } from "./types.ts";
+import { imageUrl, thumbUrl, type Book, type Collection } from "./types.ts";
 import { ThemeButton } from "./Controls.tsx";
-import { inScope, lastScope, parentScope, shelfHref } from "./routes.ts";
+import { collectionAt, inScope, lastScope, parentScope, shelfHref } from "./routes.ts";
 import { openFrom } from "./transition.ts";
 import { useDragScroll } from "./dragScroll.ts";
 import { showPage, showStaticIcon } from "./favicon.ts";
-import { Pile, pileSpill } from "./Pile.tsx";
+import { Pile, pileSpill, type PileCard } from "./Pile.tsx";
 import Counter from "./components/Counter/Counter.tsx";
 import GradualBlur from "./components/GradualBlur/GradualBlur.tsx";
 
@@ -67,11 +67,15 @@ const plain = (w: number, aspect: number): Item => {
  * it when the screen is too narrow for that, whichever lets the spread grow larger. A vertical
  * shelf shows the cover alone and piles every other page below it.
  */
-const featureItem = (book: Book, rtl: boolean, cw: number, ch: number, vertical: boolean): Item => {
-  const a = coverAspect(book);
-  const leaves = shownLeaves(book, vertical);
-  const piled = book.pages.length > leaves;
-
+const featureItem = (
+  a: number,
+  leaves: number,
+  piled: boolean,
+  rtl: boolean,
+  cw: number,
+  ch: number,
+  vertical: boolean,
+): Item => {
   if (vertical) {
     const fw = columnWidth(cw, ch, a);
     const fh = fw * a;
@@ -147,8 +151,54 @@ type Props = {
   featured: Book | null;
 };
 
+/** One shelf item: a book, or a collection folded into its lead books. */
+type Entry = { key: string; cover: Book; books: Book[]; leads: Book[]; collection?: Collection };
+
+const entriesFor = (list: Book[], scope: string): Entry[] => {
+  const out: Entry[] = [];
+  for (const b of list) {
+    const c = b.collection;
+    if (!c || c.path === scope || scope.startsWith(`${c.path}/`)) {
+      out.push({ key: b.slug, cover: b, books: [b], leads: [b] });
+      continue;
+    }
+    const last = out.at(-1);
+    if (last?.collection?.slug === c.slug) last.books.push(b);
+    else out.push({ key: `/${c.slug}`, cover: b, books: [b], leads: [], collection: c });
+  }
+  for (const e of out) {
+    if (!e.collection) continue;
+    e.leads = e.books.filter((b) => b.lead);
+    if (e.leads.length === 0) e.leads = e.books.slice(0, 1);
+    e.cover = e.leads[0]!;
+  }
+  return out;
+};
+
+const STACK_SPREAD = 0.16;
+
+/** Lead covers fanned slightly inside `box`, first on top. */
+const stackBox = (box: Box, k: number, n: number): Box => {
+  const w = box.w * (1 - STACK_SPREAD);
+  const step = n > 1 ? (box.w - w) / (n - 1) : 0;
+  return { x: box.x + step * (n - 1 - k), y: box.y + (box.h - w * (box.h / box.w)) / 2, w, h: w * (box.h / box.w) };
+};
+
+const pageCards = (book: Book, from: number): PileCard[] =>
+  book.pages.slice(from).map((p, k) => ({
+    key: p.file,
+    href: `/${book.slug}/${from + k + 1}`,
+    src: thumbUrl(book, p),
+    label: `Page ${from + k + 1}`,
+    page: from + k,
+  }));
+
+const bookCards = (list: Book[]): PileCard[] =>
+  list.map((b) => ({ key: b.slug, href: `/${b.slug}`, src: thumbUrl(b, b.pages[0]!), label: b.title, page: 0 }));
+
 export function Shelf({ scope, featured }: Props) {
   const list = (books.value ?? []).filter((b) => b.pages.length > 0 && inScope(b, scope));
+  const entries = entriesFor(list, scope);
   const feature = (book: Book | null): void => navigate(shelfHref(scope, book), true);
   const [opened, setOpened] = useState<string | null>(null);
   const shelfRef = useRef<HTMLElement>(null);
@@ -157,8 +207,13 @@ export function Shelf({ scope, featured }: Props) {
   const scheduled = useRef(false);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const pressed = useRef(false);
-  const total = list.reduce((n, b) => n + Math.min(b.pages.length, 2), 0);
+  const total = entries.reduce(
+    (n, e) => n + (e.collection ? e.leads.length : Math.min(e.cover.pages.length, 2)),
+    0,
+  );
   const featuredSlug = featured?.slug ?? null;
+  const featuredEntry = entries.find((e) => e.books.some((b) => b.slug === featuredSlug));
+  const featuredKey = featuredEntry?.key ?? null;
 
   const settle = (url: string): void => {
     settled.current.add(url);
@@ -172,10 +227,10 @@ export function Shelf({ scope, featured }: Props) {
 
   const reveal = (book: Book): void => {
     preload(fullPages(book), true);
-    if (!vertical && book.pages.length > 1 && book.slug !== featuredSlug) setOpened(book.slug);
+    if (!vertical && book.pages.length > 1 && book.slug !== featuredKey) setOpened(book.slug);
   };
 
-  const toggle = (book: Book): void => feature(book.slug === featuredSlug ? null : book);
+  const toggle = (e: Entry): void => feature(e.key === featuredKey ? null : e.cover);
 
   const cancelPress = (): void => {
     if (press.current) clearTimeout(press.current.timer);
@@ -189,8 +244,9 @@ export function Shelf({ scope, featured }: Props) {
   }, [here, scope, featured]);
 
   useEffect(() => {
-    document.title = featured?.title ?? (scope.split("/").at(-1) || "Read");
-  }, [featured?.title, scope]);
+    document.title =
+      featuredEntry?.collection?.title ?? featured?.title ?? (collectionAt(scope)?.title || scope.split("/").at(-1) || "Read");
+  }, [featuredEntry?.collection?.title, featured?.title, scope]);
 
   useEffect(() => (featured ? showPage(featured, 0) : showStaticIcon()), [featured]);
 
@@ -201,11 +257,11 @@ export function Shelf({ scope, featured }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const at = list.findIndex((b) => b.slug === featuredSlug);
+      const at = entries.findIndex((en) => en.key === featuredKey);
       const step = (d: number): void => {
-        const i = at < 0 ? (d > 0 ? 0 : list.length - 1) : at + d;
-        const book = list[Math.min(Math.max(i, 0), list.length - 1)];
-        if (book) feature(book);
+        const i = at < 0 ? (d > 0 ? 0 : entries.length - 1) : at + d;
+        const entry = entries[Math.min(Math.max(i, 0), entries.length - 1)];
+        if (entry) feature(entry.cover);
       };
       const actions: Record<string, () => void> = {
         ArrowRight: () => step(1),
@@ -217,7 +273,8 @@ export function Shelf({ scope, featured }: Props) {
       };
       const focused = document.activeElement;
       if (featured && e.key === "Enter" && !(focused instanceof HTMLAnchorElement || focused instanceof HTMLButtonElement)) {
-        actions.Enter = () => navigate(`/${featured.slug}`);
+        const c = featuredEntry?.collection;
+        actions.Enter = () => navigate(c ? shelfHref(c.path, null) : `/${featured.slug}`);
       }
       const action = actions[e.key];
       if (!action) return;
@@ -233,31 +290,37 @@ export function Shelf({ scope, featured }: Props) {
   const pad = Math.min(Math.max(8, Math.min(vw, vh) * 0.025), 20);
   const cw = vw - pad * 2;
   const ch = vh - pad * 2;
-  const aspect = Math.min(Math.max(1, ...list.map(coverAspect)), 2);
+  const aspect = Math.min(Math.max(1, ...entries.map((e) => coverAspect(e.cover))), 2);
   const row = vertical
     ? { width: columnWidth(cw, ch, aspect), fits: false }
-    : bookWidth(list.length, aspect, cw, ch, hover);
+    : bookWidth(entries.length, aspect, cw, ch, hover);
   const base = row.width;
-  const items = list.map((b) =>
-    b.slug === featuredSlug ? featureItem(b, isRtl(b), cw, ch, vertical) : null,
-  );
+  const featureFor = (e: Entry): Item => {
+    if (e.collection) {
+      const leaves = vertical ? 1 : e.leads.length;
+      return featureItem(coverAspect(e.cover), leaves, e.books.length > leaves, false, cw, ch, vertical);
+    }
+    const leaves = shownLeaves(e.cover, vertical);
+    return featureItem(coverAspect(e.cover), leaves, e.cover.pages.length > leaves, isRtl(e.cover), cw, ch, vertical);
+  };
+  const items = entries.map((e) => (e.key === featuredKey ? featureFor(e) : null));
   const featuredItem = items.find((it) => it !== null);
   // Other books step back while one is featured, so it stands out even when it can't grow.
   const width = featuredItem ? Math.min(base, featuredItem.book.w * 0.62) : base;
-  const layout = items.map((it, i) => it ?? plain(width, coverAspect(list[i]!)));
+  const layout = items.map((it, i) => it ?? plain(width, coverAspect(entries[i]!.cover)));
   const gap = width * (vertical ? COLUMN_GAP : GAP);
-  const openAt = list.findIndex((b) => b.slug === opened && b.slug !== featuredSlug);
+  const openAt = entries.findIndex((e) => e.key === opened && e.key !== featuredKey);
   // A row that fits keeps an opened spread centred. A scrolling row only ever pushes books
   // right, since anything moved left of the start could not be scrolled back into view.
   const edge = pad + (hover && row.fits ? width / 2 : 0);
   const trailing = pad + (hover ? (row.fits ? width / 2 : width) : 0);
-  const openRtl = openAt >= 0 && isRtl(list[openAt]!);
+  const openRtl = openAt >= 0 && isRtl(entries[openAt]!.cover);
   const shiftAt = (i: number): number => {
     if (openAt < 0) return 0;
     if (row.fits) return i < openAt ? -0.5 : i > openAt ? 0.5 : openRtl ? 0.5 : -0.5;
     return i > openAt || (i === openAt && openRtl) ? 1 : 0;
   };
-  const featureAt = list.findIndex((b) => b.slug === featuredSlug);
+  const featureAt = entries.findIndex((e) => e.key === featuredKey);
 
   const placed = useRef(false);
   const focusOn = (behavior: ScrollBehavior = "smooth"): void => {
@@ -287,13 +350,134 @@ export function Shelf({ scope, featured }: Props) {
     };
     el.addEventListener("transitionend", onEnd);
     return () => el.removeEventListener("transitionend", onEnd);
-  }, [featuredSlug, vw, vh, vertical]);
+  }, [featuredKey, vw, vh, vertical]);
 
   // Reading the signal re-renders the shelf as preloads finish.
   void preloaded.value;
   const progress = featured
     ? fullPages(featured, featured.pages.length).filter(isPreloaded).length / featured.pages.length
     : 0;
+
+  const pressProps = (entry: Entry) => ({
+    onContextMenu: (e: TargetedMouseEvent<HTMLAnchorElement>) => {
+      e.preventDefault();
+      if (pressed.current) return;
+      toggle(entry);
+    },
+    onPointerDown: (e: PointerEvent) => {
+      pressed.current = false;
+      if (e.pointerType !== "touch") return;
+      cancelPress();
+      press.current = {
+        x: e.clientX,
+        y: e.clientY,
+        timer: setTimeout(() => {
+          press.current = null;
+          pressed.current = true;
+          navigator.vibrate?.(8);
+          toggle(entry);
+        }, LONG_PRESS_MS),
+      };
+    },
+    onPointerMove: (e: PointerEvent) => {
+      const p = press.current;
+      if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > PRESS_SLOP) cancelPress();
+    },
+    onPointerUp: cancelPress,
+    onPointerCancel: cancelPress,
+    onFocus: (e: TargetedFocusEvent<HTMLAnchorElement>) => {
+      if (e.currentTarget.matches(":focus-visible") && entry.key !== featuredKey) feature(entry.cover);
+    },
+  });
+
+  /** True when a plain click on a shelf link is ours to handle rather than the browser's. */
+  const claimClick = (e: TargetedMouseEvent<HTMLAnchorElement>): boolean => {
+    if (pressed.current) {
+      pressed.current = false;
+      e.preventDefault();
+      return false;
+    }
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false;
+    e.preventDefault();
+    return true;
+  };
+
+  /**
+   * A collection stacks its lead covers and opens its own shelf. Featured, the leads stand side by
+   * side and its other books pile beside them.
+   */
+  const renderCollection = (entry: Entry, c: Collection, item: Item, i: number, isFeatured: boolean) => {
+    const leads = isFeatured && vertical ? entry.leads.slice(0, 1) : entry.leads;
+    const others = entry.books.filter((b) => !leads.includes(b));
+    const href = shelfHref(c.path, null);
+    return (
+      <div
+        key={entry.key}
+        ref={isFeatured ? featuredRef : undefined}
+        class="item"
+        data-featured={isFeatured || undefined}
+        style={{
+          width: `${item.w}px`,
+          height: `${item.h}px`,
+          translate: `${shiftAt(i) * width}px 0`,
+          "--i": Math.min(i, 12),
+        }}
+      >
+        {leads.map((book, k) => {
+          const box = isFeatured
+            ? { ...item.book, x: item.book.x + item.book.w * k }
+            : stackBox(item.book, k, leads.length);
+          const thumb = thumbUrl(book, book.pages[0]!);
+          const full = imageUrl(book, book.pages[0]!);
+          return (
+            <a
+              key={book.slug}
+              class="book"
+              data-stacked=""
+              href={isFeatured ? `/${book.slug}` : href}
+              aria-label={isFeatured ? book.title : c.title}
+              draggable={false}
+              style={{ ...place(box), zIndex: leads.length - k, rotate: isFeatured ? "0deg" : `${(k % 2 ? -1 : 1) * k * 1.2}deg` }}
+              {...pressProps(entry)}
+              onClick={(e: TargetedMouseEvent<HTMLAnchorElement>) => {
+                if (!claimClick(e)) return;
+                if (isFeatured) openFrom(e.currentTarget.querySelector(".cover"), `/${book.slug}`, 0);
+                else navigate(href);
+              }}
+              onPointerEnter={(e) => e.pointerType !== "touch" && preload([full], true)}
+            >
+              <img
+                class="cover"
+                src={isPreloaded(full) ? full : thumb}
+                decoding="async"
+                alt=""
+                draggable={false}
+                onLoad={() => settle(thumb)}
+                onError={() => settle(thumb)}
+              />
+            </a>
+          );
+        })}
+        {isFeatured && item.pile && others.length > 0 && (
+          <Pile
+            cards={bookCards(others)}
+            rtl={false}
+            centered={vertical}
+            card={item.pile.card}
+            style={place(item.pile.box)}
+          />
+        )}
+        {isFeatured && item.meta && (
+          <div class="meta" style={place(item.meta)}>
+            <a class="count" href={href} aria-label={`Open ${c.title}`}>
+              <Library aria-hidden="true" />
+              <Counter value={entry.books.length} fontSize="inherit" fade={0.25} />
+            </a>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -312,9 +496,11 @@ export function Shelf({ scope, featured }: Props) {
             style={{ gap: `${gap}px`, padding: `${pad}px ${trailing}px ${pad}px ${edge}px` }}
             onPointerLeave={() => setOpened(null)}
           >
-            {list.map((book, i) => {
+            {entries.map((entry, i) => {
               const item = layout[i]!;
-              const isFeatured = book.slug === featuredSlug;
+              const isFeatured = entry.key === featuredKey;
+              if (entry.collection) return renderCollection(entry, entry.collection, item, i, isFeatured);
+              const book = entry.cover;
               const cover = book.pages[0]!;
               const second = book.pages[1];
               const rtl = isRtl(book);
@@ -345,46 +531,12 @@ export function Shelf({ scope, featured }: Props) {
                     data-rtl={rtl || undefined}
                     data-open={(isFeatured && !vertical) || openAt === i || undefined}
                     style={place(item.book)}
+                    {...pressProps(entry)}
                     onClick={(e: TargetedMouseEvent<HTMLAnchorElement>) => {
-                      if (pressed.current) {
-                        pressed.current = false;
-                        e.preventDefault();
-                        return;
-                      }
-                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                      e.preventDefault();
+                      if (!claimClick(e)) return;
                       openFrom(e.currentTarget.querySelector(".cover"), `/${book.slug}`, 0);
                     }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      if (pressed.current) return;
-                      toggle(book);
-                    }}
-                    onPointerDown={(e) => {
-                      pressed.current = false;
-                      if (e.pointerType !== "touch") return;
-                      cancelPress();
-                      press.current = {
-                        x: e.clientX,
-                        y: e.clientY,
-                        timer: setTimeout(() => {
-                          press.current = null;
-                          pressed.current = true;
-                          navigator.vibrate?.(8);
-                          toggle(book);
-                        }, LONG_PRESS_MS),
-                      };
-                    }}
-                    onPointerMove={(e) => {
-                      const p = press.current;
-                      if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > PRESS_SLOP) cancelPress();
-                    }}
-                    onPointerUp={cancelPress}
-                    onPointerCancel={cancelPress}
                     onPointerEnter={(e) => e.pointerType !== "touch" && reveal(book)}
-                    onFocus={(e: TargetedFocusEvent<HTMLAnchorElement>) => {
-                      if (e.currentTarget.matches(":focus-visible")) feature(book);
-                    }}
                   >
                     <img
                       class="cover"
@@ -410,8 +562,7 @@ export function Shelf({ scope, featured }: Props) {
                   </a>
                   {isFeatured && item.pile && (
                     <Pile
-                      book={book}
-                      from={shownLeaves(book, vertical)}
+                      cards={pageCards(book, shownLeaves(book, vertical))}
                       rtl={rtl}
                       centered={vertical}
                       card={item.pile.card}

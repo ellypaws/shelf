@@ -86,6 +86,11 @@ func previewFor(books []library.Book, urlPath string) preview {
 		if b := findSlug(books, segments[len(segments)-1:]); b != nil {
 			return preview{title: b.Title, book: b}
 		}
+		for _, b := range books {
+			if b.Collection != nil && len(segments) > 1 && b.Collection.Slug == library.SlugWords(segments[1]) {
+				return preview{title: b.Collection.Title}
+			}
+		}
 		return site
 	}
 	if folder, ok := folderAt(books, segments); ok {

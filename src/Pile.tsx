@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CSSProperties, TargetedMouseEvent } from "preact";
 import { openFrom } from "./transition.ts";
-import { thumbUrl, type Book } from "./types.ts";
 
 const PILE_MAX = 12;
 const FAN_DEG = 36;
@@ -34,10 +33,17 @@ const jitter = (n: number): number => {
   return (x - Math.floor(x)) * 2 - 1;
 };
 
+export type PileCard = {
+  key: string;
+  href: string;
+  src: string;
+  label: string;
+  /** Page the reader opens at. */
+  page: number;
+};
+
 type Props = {
-  book: Book;
-  /** Index of the first piled page. */
-  from: number;
+  cards: PileCard[];
   rtl: boolean;
   /** Fans both ways instead of away from the spread, for a pile with nothing beside it. */
   centered: boolean;
@@ -51,8 +57,8 @@ type Props = {
  * happens to sit under the pointer on entry never jumps over the next page. On touch the first
  * tap fans the pile and the next tap opens a page.
  */
-export function Pile({ book, from, rtl, centered, card, style }: Props) {
-  const rest = book.pages.slice(from, from + PILE_MAX);
+export function Pile({ cards, rtl, centered, card, style }: Props) {
+  const rest = cards.slice(0, PILE_MAX);
   const n = rest.length;
   const step = n > 1 ? Math.min(4.5, FAN_DEG / (n - 1)) : 0;
   const side = rtl ? -1 : 1;
@@ -103,17 +109,15 @@ export function Pile({ book, from, rtl, centered, card, style }: Props) {
         setActive(null);
       }}
     >
-      {rest.map((page, k) => {
-        const number = from + k + 1;
-        const href = `/${book.slug}/${number}`;
+      {rest.map((c, k) => {
         const fan = centered ? (k - (n - 1) / 2) * step : side * k * step;
         return (
           <a
-            key={page.file}
+            key={c.key}
             class="card"
-            href={href}
+            href={c.href}
             data-active={active === k || undefined}
-            aria-label={`Page ${number}`}
+            aria-label={c.label}
             draggable={false}
             style={{
               width: `${card.w}px`,
@@ -129,9 +133,9 @@ export function Pile({ book, from, rtl, centered, card, style }: Props) {
             onPointerMove={(e) => e.pointerType === "mouse" && settled.current && active !== k && setActive(k)}
             onFocus={(e) => e.currentTarget.matches(":focus-visible") && setActive(k)}
             onBlur={() => setActive(null)}
-            onClick={(e) => open(e, href, number - 1)}
+            onClick={(e) => open(e, c.href, c.page)}
           >
-            <img src={thumbUrl(book, page)} alt="" draggable={false} />
+            <img src={c.src} alt="" draggable={false} />
           </a>
         );
       })}

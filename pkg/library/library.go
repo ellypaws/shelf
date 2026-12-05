@@ -35,6 +35,9 @@ type Book struct {
 	RTL    bool   `json:"rtl"`
 	Scroll bool   `json:"scroll"`
 	Pages  []Page `json:"pages"`
+	// Lead books stand for their collection on the shelf.
+	Lead       bool        `json:"lead,omitempty"`
+	Collection *Collection `json:"collection,omitempty"`
 }
 
 // PageFile is a page as stored on disk. Path is relative to the books root.
@@ -75,12 +78,37 @@ func (l *Library) Scan() []Book {
 	defer l.mu.Unlock()
 
 	sizes := map[string]size{}
-	all := l.walk(".", sizes, nil)
+	var collections []string
+	all := l.walk(".", sizes, nil, &collections)
 
 	slices.SortFunc(all, func(a, b found) int { return naturalCompare(a.book.Path, b.book.Path) })
+	for _, dir := range collections {
+		// The outermost layout owns everything below it.
+		if slices.ContainsFunc(collections, func(o string) bool { return strings.HasPrefix(dir, o+"/") }) {
+			continue
+		}
+		if cfg, ok := l.collectionAt(dir); ok {
+			all = arrange(dir, cfg, all)
+		}
+	}
 	books := make([]Book, 0, len(all))
 	files := map[string]map[string]PageFile{}
-	for _, f := range all {
+	// Slugs a layout names are claimed first, so generated slugs step around them.
+	claimed := map[string]int{}
+	for i, f := range all {
+		if s := SlugWords(f.book.Slug); s != "" {
+			if _, ok := claimed[s]; !ok {
+				claimed[s] = i
+				files[s] = f.pages
+			}
+		}
+	}
+	for i, f := range all {
+		if at, ok := claimed[SlugWords(f.book.Slug)]; ok && at == i {
+			f.book.Slug = SlugWords(f.book.Slug)
+			books = append(books, f.book)
+			continue
+		}
 		slug := slugify(f.book.Title)
 		if files[slug] != nil {
 			slug = slugify(f.book.Path)
@@ -100,7 +128,7 @@ func (l *Library) Scan() []Book {
 }
 
 // walk appends the book in dir, if any, and every book below it to all.
-func (l *Library) walk(dir string, sizes map[string]size, all []found) []found {
+func (l *Library) walk(dir string, sizes map[string]size, all []found, collections *[]string) []found {
 	entries, err := fs.ReadDir(l.root.FS(), dir)
 	if err != nil {
 		return all
@@ -116,7 +144,7 @@ func (l *Library) walk(dir string, sizes map[string]size, all []found) []found {
 			continue
 		}
 		if e.IsDir() {
-			all = l.walk(path.Join(dir, name), sizes, all)
+			all = l.walk(path.Join(dir, name), sizes, all, collections)
 			continue
 		}
 		if marker == "rtl" {
@@ -142,6 +170,9 @@ func (l *Library) walk(dir string, sizes map[string]size, all []found) []found {
 	}
 	if dir != "." && len(book.Pages) > 0 {
 		all = append(all, found{book, pages})
+	}
+	if _, ok := l.collectionAt(dir); ok && dir != "." {
+		*collections = append(*collections, dir)
 	}
 	return all
 }

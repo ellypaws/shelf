@@ -14,6 +14,14 @@ export type Book = {
   rtl: boolean;
   scroll: boolean;
   pages: Page[];
+  lead?: boolean;
+  collection?: Collection;
+};
+
+export type Collection = {
+  slug: string;
+  title: string;
+  path: string;
 };
 
 /** Width of the server's screen copies. Only wider pages have one. */

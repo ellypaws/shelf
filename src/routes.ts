@@ -1,6 +1,7 @@
 import { signal } from "@preact/signals";
 import { findBook, normalize, slugify } from "./match.ts";
-import type { Book } from "./types.ts";
+import { books as library } from "./state.ts";
+import type { Book, Collection } from "./types.ts";
 
 const decode = (s: string): string => {
   try {
@@ -42,7 +43,20 @@ export const inScope = (book: Book, scope: string): boolean =>
 
 export const parentScope = (scope: string): string => scope.split("/").slice(0, -1).join("/");
 
+const collections = (books: Book[]): Collection[] => [
+  ...new Map(books.flatMap((b) => (b.collection ? [[b.collection.slug, b.collection] as const] : []))).values(),
+];
+
+/** The collection whose own shelf `scope` is, if any. */
+export const collectionAt = (scope: string): Collection | undefined =>
+  scope ? library.value?.find((b) => b.collection?.path === scope)?.collection : undefined;
+
+const collectionNamed = (books: Book[], segment: string): Collection | undefined =>
+  collections(books).find((c) => loose(c.slug) === loose(segment));
+
 export const shelfHref = (scope: string, featured: Book | null): string => {
+  const collection = collectionAt(scope);
+  if (collection) return `/shelf/${collection.slug}${featured ? `/${featured.slug}` : ""}`;
   const base = scope ? scope.split("/").map(segmentSlug).join("/") : "";
   if (featured) return base ? `/shelf/${base}/${featured.slug}` : `/shelf/${featured.slug}`;
   return `/${base}`;
@@ -56,6 +70,7 @@ export const shelfFor = (book: Book): string =>
 
 /** A folder reached directly by its path, such as `/a-bee`. */
 export const folderAt = (books: Book[], segments: string[]): string | undefined =>
+  (segments.length === 1 ? collectionNamed(books, segments[0]!)?.path : undefined) ??
   matchFolder(folderPaths(books), segments);
 
 /**
@@ -66,6 +81,12 @@ export const resolveShelf = (
   books: Book[],
   segments: string[],
 ): { scope: string; featured: Book | null } => {
+  const collection = segments[0] ? collectionNamed(books, segments[0]) : undefined;
+  if (collection) {
+    const rest = segments.slice(1).join(" ");
+    const scoped = books.filter((b) => inScope(b, collection.path));
+    return { scope: collection.path, featured: (rest && findBook(scoped, rest)) || null };
+  }
   const folders = folderPaths(books);
   for (let k = segments.length; k > 0; k--) {
     const scope = matchFolder(folders, segments.slice(0, k));
