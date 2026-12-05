@@ -156,7 +156,7 @@ export function Pile({ cards, kind, rtl, centered, card, style }: Props) {
           onBlur={() => setActive(null)}
           onClick={(e) => open(e, c.href, c.page)}
         >
-          <img src={c.src} alt="" draggable={false} />
+          <img src={c.src} decoding="async" alt="" draggable={false} />
         </a>
       ))}
     </div>

@@ -3,7 +3,7 @@ import type { CSSProperties, TargetedFocusEvent, TargetedMouseEvent } from "prea
 import { ArrowRight, Layers, Library } from "lucide-preact";
 import { books, canHover, fromHistory, isRtl, navigate, path, portrait, viewport } from "./state.ts";
 import { isPreloaded, preload, preloaded, whenIdle } from "./preload.ts";
-import { imageUrl, thumbUrl, type Book, type Collection } from "./types.ts";
+import { imageUrl, thumbUrl, type Book, type Collection, type Page } from "./types.ts";
 import { ThemeButton } from "./Controls.tsx";
 import { collectionAt, inScope, lastScope, parentScope, shelfHref } from "./routes.ts";
 import { openFrom } from "./transition.ts";
@@ -206,17 +206,23 @@ const stackBox = (box: Box, k: number, n: number): Box => {
   return { x: box.x + step * (n - 1 - k), y: box.y + (box.h - w * (box.h / box.w)) / 2, w, h: w * (box.h / box.w) };
 };
 
+/** The full image once it has preloaded, the thumbnail until then. */
+const sharpest = (book: Book, page: Page): string => {
+  const full = imageUrl(book, page);
+  return isPreloaded(full) ? full : thumbUrl(book, page);
+};
+
 const pageCards = (book: Book, from: number): PileCard[] =>
   book.pages.slice(from).map((p, k) => ({
     key: p.file,
     href: `/${book.slug}/${from + k + 1}`,
-    src: thumbUrl(book, p),
+    src: sharpest(book, p),
     label: `Page ${from + k + 1}`,
     page: from + k,
   }));
 
 const bookCards = (list: Book[]): PileCard[] =>
-  list.map((b) => ({ key: b.slug, href: `/${b.slug}`, src: thumbUrl(b, b.pages[0]!), label: b.title, page: 0 }));
+  list.map((b) => ({ key: b.slug, href: `/${b.slug}`, src: sharpest(b, b.pages[0]!), label: b.title, page: 0 }));
 
 export function Shelf({ scope, featured }: Props) {
   const list = (books.value ?? []).filter((b) => b.pages.length > 0 && !b.hidden && inScope(b, scope));
