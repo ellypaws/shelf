@@ -40,5 +40,7 @@ export const openFrom = (from: Element | null, href: string, page: number): void
 /** Returns from the reader to a shelf featuring the book, with page `page` settling onto its cover. */
 export const closeTo = (href: string, page: number): void =>
   morph(document.querySelector(`.reader img[data-page="${page}"]`), href, () =>
-    document.querySelector(".item[data-featured] .cover"),
+    // A book open inside a featured collection is the one unstacked cover there.
+    document.querySelector(".item[data-featured] .book:not([data-stacked]) .cover") ??
+      document.querySelector(".item[data-featured] .cover"),
   );

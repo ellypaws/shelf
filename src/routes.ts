@@ -60,15 +60,15 @@ export const folds = (c: Collection, scope: string): boolean =>
 
 /**
  * A folder's shelf is `/<folder>` and featuring something on it is `/shelf/<folder>/<slug>`. A
- * collection's own shelf is `/<collection>`, and a book of a folded collection features the
- * whole collection.
+ * collection's own shelf is `/<collection>`. A book of a folded collection features the whole
+ * collection, or itself inside the collection when `inside` is set.
  */
-export const shelfHref = (scope: string, featured: Book | null): string => {
+export const shelfHref = (scope: string, featured: Book | null, inside = false): string => {
   const own = collectionAt(scope);
   const base = own ? own.slug : scope ? scope.split("/").map(segmentSlug).join("/") : "";
   if (!featured) return `/${base}`;
   const c = featured.collection;
-  const slug = c && folds(c, scope) ? c.slug : featured.slug;
+  const slug = c && folds(c, scope) && !inside ? c.slug : featured.slug;
   return base ? `/shelf/${base}/${slug}` : `/shelf/${slug}`;
 };
 
@@ -76,7 +76,7 @@ export const shelfHref = (scope: string, featured: Book | null): string => {
 export const lastScope = signal("");
 
 export const shelfFor = (book: Book): string =>
-  shelfHref(inScope(book, lastScope.value) ? lastScope.value : "", book);
+  shelfHref(inScope(book, lastScope.value) ? lastScope.value : "", book, true);
 
 /** A folder reached directly by its path, such as `/a-bee`. */
 export const folderAt = (books: Book[], segments: string[]): string | undefined =>
@@ -86,16 +86,22 @@ export const folderAt = (books: Book[], segments: string[]): string | undefined 
 /**
  * Resolves `/shelf/<folder>/<book>`. The longest leading run of segments that names a folder
  * scopes the shelf, and the rest fuzzy-matches a book inside it to feature. A collection named
- * first scopes its own shelf, and one named last is featured.
+ * first scopes its own shelf, and one named last is featured. A book of a folded collection named
+ * by its own slug is featured inside the collection.
  */
 export const resolveShelf = (
   books: Book[],
   segments: string[],
-): { scope: string; featured: Book | null } => {
+): { scope: string; featured: Book | null; inside: boolean } => {
+  const within = (scope: string, featured: Book | null) => ({
+    scope,
+    featured,
+    inside: !!featured?.collection && folds(featured.collection, scope),
+  });
   const own = segments.length > 1 ? collectionNamed(books, segments[0]!) : undefined;
   if (own) {
     const rest = segments.slice(1).join(" ");
-    return { scope: own.path, featured: findBook(books.filter((b) => inScope(b, own.path)), rest) ?? null };
+    return within(own.path, findBook(books.filter((b) => inScope(b, own.path)), rest) ?? null);
   }
   const folders = folderPaths(books);
   const last = collectionNamed(books, segments.at(-1) ?? "");
@@ -103,7 +109,7 @@ export const resolveShelf = (
     const scope = segments.length > 1 ? matchFolder(folders, segments.slice(0, -1)) : "";
     if (scope !== undefined && folds(last, scope)) {
       const members = books.filter((b) => b.collection?.slug === last.slug);
-      return { scope, featured: members.find((b) => b.lead) ?? members[0] ?? null };
+      return { scope, featured: members.find((b) => b.lead) ?? members[0] ?? null, inside: false };
     }
   }
   for (let k = segments.length; k > 0; k--) {
@@ -111,7 +117,7 @@ export const resolveShelf = (
     if (scope === undefined) continue;
     const rest = segments.slice(k).join(" ");
     const featured = rest ? findBook(books.filter((b) => inScope(b, scope)), rest) : undefined;
-    return { scope, featured: featured ?? null };
+    return within(scope, featured ?? null);
   }
-  return { scope: "", featured: findBook(books, segments.join(" ")) ?? null };
+  return within("", findBook(books, segments.join(" ")) ?? null);
 };

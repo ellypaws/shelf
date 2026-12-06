@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CSSProperties, TargetedMouseEvent } from "preact";
 import { openFrom } from "./transition.ts";
+import { useHold } from "./hold.ts";
 
 const PILE_MAX = 12;
 const FAN_DEG = 36;
@@ -56,6 +57,8 @@ type Props = {
   centered: boolean;
   card: { w: number; h: number };
   style: CSSProperties;
+  /** Right-click or a long press on the card at this index. */
+  onHold?: (k: number) => void;
 };
 
 /**
@@ -64,7 +67,7 @@ type Props = {
  * happens to sit under the pointer on entry never jumps over the next page. On touch the first
  * tap fans the pile and the next tap opens a page.
  */
-export function Pile({ cards, kind, rtl, centered, card, style }: Props) {
+export function Pile({ cards, kind, rtl, centered, card, style, onHold }: Props) {
   const rest = cards.slice(0, PILE_MAX);
   const n = rest.length;
   const step = n > 1 ? Math.min(4.5, FAN_DEG / (n - 1)) : 0;
@@ -94,6 +97,7 @@ export function Pile({ cards, kind, rtl, centered, card, style }: Props) {
   const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const touched = useRef(false);
   const ref = useRef<HTMLDivElement>(null);
+  const hold = useHold();
 
   useEffect(() => () => clearTimeout(settleTimer.current), []);
 
@@ -107,6 +111,10 @@ export function Pile({ cards, kind, rtl, centered, card, style }: Props) {
   }, [fanned]);
 
   const open = (e: TargetedMouseEvent<HTMLAnchorElement>, to: string, page: number): void => {
+    if (hold.held()) {
+      e.preventDefault();
+      return;
+    }
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (touched.current && !fanned) {
@@ -135,30 +143,37 @@ export function Pile({ cards, kind, rtl, centered, card, style }: Props) {
         setActive(null);
       }}
     >
-      {rest.map((c, k) => (
-        <a
-          key={c.key}
-          class="card"
-          href={c.href}
-          data-active={active === k || undefined}
-          aria-label={c.label}
-          draggable={false}
-          style={{
-            width: `${card.w}px`,
-            height: `${card.h}px`,
-            "--z": n - k,
-            "--k": k,
-            "--from": `${-side * card.w * 0.4}px`,
-            ...cardStyle(k),
-          }}
-          onPointerMove={(e) => e.pointerType === "mouse" && settled.current && active !== k && setActive(k)}
-          onFocus={(e) => e.currentTarget.matches(":focus-visible") && setActive(k)}
-          onBlur={() => setActive(null)}
-          onClick={(e) => open(e, c.href, c.page)}
-        >
-          <img src={c.src} decoding="async" alt="" draggable={false} />
-        </a>
-      ))}
+      {rest.map((c, k) => {
+        const held = onHold && hold.bind(() => onHold(k));
+        return (
+          <a
+            key={c.key}
+            {...held}
+            class="card"
+            href={c.href}
+            data-active={active === k || undefined}
+            aria-label={c.label}
+            draggable={false}
+            style={{
+              width: `${card.w}px`,
+              height: `${card.h}px`,
+              "--z": n - k,
+              "--k": k,
+              "--from": `${-side * card.w * 0.4}px`,
+              ...cardStyle(k),
+            }}
+            onPointerMove={(e) => {
+              held?.onPointerMove(e);
+              if (e.pointerType === "mouse" && settled.current && active !== k) setActive(k);
+            }}
+            onFocus={(e) => e.currentTarget.matches(":focus-visible") && setActive(k)}
+            onBlur={() => setActive(null)}
+            onClick={(e) => open(e, c.href, c.page)}
+          >
+            <img src={c.src} decoding="async" alt="" draggable={false} />
+          </a>
+        );
+      })}
     </div>
   );
 }
