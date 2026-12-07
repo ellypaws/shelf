@@ -117,22 +117,6 @@ effect(() => {
   document.documentElement.dataset.theme = theme.value;
 });
 
-type Layout = "single" | "double";
-const wideScreen = media("(min-width: 800px) and (min-aspect-ratio: 1/1)");
-const storedLayout = read("layout");
-const layoutPref = signal<Layout | null>(
-  storedLayout === "single" || storedLayout === "double" ? storedLayout : null,
-);
-export const layout = computed<Layout>(
-  () => layoutPref.value ?? (wideScreen.value ? "double" : "single"),
-);
-
-export const toggleLayout = (): void => {
-  const next = layout.value === "double" ? "single" : "double";
-  layoutPref.value = next;
-  write("layout", next);
-};
-
 const parseFlags = (raw: string | null): Record<string, boolean> => {
   try {
     const v: unknown = JSON.parse(raw ?? "{}");
@@ -143,16 +127,37 @@ const parseFlags = (raw: string | null): Record<string, boolean> => {
   }
 };
 
-/** A per-book switch that starts from the book's marker file and remembers overrides. */
-const bookFlag = (key: string, marker: (book: Book) => boolean) => {
+/** Remembered switches by id. An override is dropped once it is toggled back to the default. */
+const switches = (key: string) => {
   const prefs = signal(parseFlags(read(key)));
-  const get = (book: Book): boolean => prefs.value[book.slug] ?? marker(book);
-  const toggle = (book: Book): void => {
-    const next = { ...prefs.value, [book.slug]: !get(book) };
-    prefs.value = next;
-    write(key, JSON.stringify(next));
+  const get = (id: string, fallback: boolean): boolean => prefs.value[id] ?? fallback;
+  const toggle = (id: string, fallback: boolean): void => {
+    const { [id]: current, ...rest } = prefs.value;
+    const next = !(current ?? fallback);
+    prefs.value = next === fallback ? rest : { ...rest, [id]: next };
+    write(key, JSON.stringify(prefs.value));
   };
   return { get, toggle };
+};
+
+type Layout = "single" | "double";
+const wideScreen = media("(min-width: 800px) and (min-aspect-ratio: 1/1)");
+/** Two-page spreads, kept per screen shape so turning a device returns to that shape's default. */
+const spreadPrefs = switches("layout");
+const screenShape = computed(() => (wideScreen.value ? "wide" : "narrow"));
+export const layout = computed<Layout>(() =>
+  spreadPrefs.get(screenShape.value, wideScreen.value) ? "double" : "single",
+);
+
+export const toggleLayout = (): void => spreadPrefs.toggle(screenShape.value, wideScreen.value);
+
+/** A per-book switch that starts from the book's marker file. */
+const bookFlag = (key: string, marker: (book: Book) => boolean) => {
+  const prefs = switches(key);
+  return {
+    get: (book: Book): boolean => prefs.get(book.slug, marker(book)),
+    toggle: (book: Book): void => prefs.toggle(book.slug, marker(book)),
+  };
 };
 
 const rtl = bookFlag("rtl", (b) => b.rtl);
